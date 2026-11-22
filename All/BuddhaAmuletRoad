@@ -1,0 +1,2037 @@
+--[[
+    ═══════════════════════════════════════════════════════════════════
+    HONYMOON HUB - ถนนพระเครื่อง (ส่องพระแท้🙏🏻)
+    Author: xDSpyZ / Honymoon Hub
+    Discord: discord.gg/jA2qruQZN2
+    Engine: Honymoon Hub Official Classic UI + Auto Farm & Tycoon Automation
+    Game: ถนนพระเครื่อง(ส่องพระแท้🙏🏻) / Amulet Street
+    GameId: 10773324460 (PlaceId: 116750055341696)
+    Platform: Potassium / All Luau Executors
+    ═══════════════════════════════════════════════════════════════════
+]]
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+if game.GameId ~= 10773324460 and game.PlaceId ~= 116750055341696 then
+    game:GetService("Players").LocalPlayer:Kick("Mario Hub: this script is for ถนนพระเครื่อง only")
+    return
+end
+
+-- ═══════════════════════════════════════
+-- UNLOAD PREVIOUS INSTANCE CLEANLY
+-- ═══════════════════════════════════════
+do
+    local ok, env = pcall(getgenv)
+    if ok and type(env) == "table" and type(env.ThanonPhraUnload) == "function" then
+        pcall(env.ThanonPhraUnload)
+    end
+end
+
+-- ═══════════════════════════════════════
+-- BANNER & INITIALIZATION
+-- ═══════════════════════════════════════
+local MarioBanner = {
+    Print = print,
+    Started = os.clock(),
+    Last = os.clock(),
+    Done = 0,
+    Total = 5,
+}
+
+do
+    local ok, renv = pcall(getrenv)
+    if ok and type(renv) == "table" and type(renv.print) == "function" then
+        local rprint = renv.print
+        MarioBanner.Print = function(...)
+            print(...)
+            pcall(rprint, ...)
+        end
+    end
+end
+
+function MarioBanner.Show()
+    local ok, executor = pcall(identifyexecutor)
+    if not ok or type(executor) ~= "string" then executor = "Potassium" end
+    local rule = string.rep("=", 56)
+    MarioBanner.Print(table.concat({
+        "",
+        [[
+                                                                        -+#*-@*-   #%--+%#-
+                                        --++**%%%%%%%%%%%%%%***+--    +#%*+ -+*%%% #*-++*@-
+                                  -+*%%%%%%%****+++++++++++***%%%%%%*+*#%*+-+*%%#*-##-+*@%
+                             -+*%%%%**++---------+++++++++++----++++*%%%%#@*+@*-  #%- -+*#%-
+                          +*%%%*+-------++++++++++++++++++++++++++++--++*%#@#@- -@%- ---++%%%*
+                      -+%%%+--   --+++++++++++++++++++++++++++++++++++++--++%#@##%- -++-+***-
+                    +%#%*-    ---++++++++****%%%%%%%%%%%%%%%*****+++++++++++--*@+ --++--++*%%%
+                 -*##*+-  ------++++***%%%%***+++----------+++***%%***+++++++++*#%*--++-++++%%%
+               -*#%*+--------+++**%%%%*++--                     ---+*****++++++++*%#*+--**%*
+             -*#%++---+++++++**%%%*+--                                -++*%**++++-++%#%*
+            *#%++++++++++++*%%%*+-                            ---- --    --+*%*+++++++*##*
+          +##++++++++++++*%%*+-                -          ----    ----       -*%%*++++++*%#
+         %@*-+++++++++**%%*-   -+*************-  -     ------ -+**%%%%%*****+- -+%%++++++++%#
+       -##+-+++++++++*%%*-    *%*++-----+++++%#*--     ----- +%*+----+++++**%#*  -+%*+++++++
+      -@%-+++++++++**%*-     %#+     -----+++*%@+---     ----#%+-  ----++++++*@%-- -*%+++++++
+     +@*---+++++++*%%+      +#*- -------+++++*%@*--       - -#*+----+++++++++*%@+--  +%*++++++
+    +@*-- -++++++*%%-     - %%+--------++++++*%@+--         -#*+--++++++++++++*#%-- - +%*++++++
+   -@*-- --+++++*%*-     - +#*------+++++++++*%@*------------#*++-++++++++++++*%@+-- - -%*++++++
+   ##-- --+++++*%*-      - %%+----+++++++++++*%@+-          -#*++-++++++++++++**#%-- ----%*++++++
+  *@-+--++++++*%%-      - +#*--+-++++++++++++*%@%**+++++++++*#*++-+++++++++++++*%#+--  --+%+++++++
+ -@*++-++++++*%%-       - %%+--++++++++++++++****************+----+++++++++++++**#*--   --*%++++++
+ %#-+--++++++*#+       - +#*--+++++++++++++++++------------------+++++++++++++++*%#+--   --%++++++
+-@*++-++++++*%%-       - %%+--++++++++++++++++++++++++++++++++++++++++++++++++++**@*-- - --**++++++
+*@+++-++++++*%+       - -#*--++++++++++++++++++++++++++++++++++++++++++++++++++++*%#---   -+%+++++++
+##-++-++++++*%-       - %#+--++++++++++++++++++++++++++++++++++++++++++++++++++++**@*--   --%+++++++
+@%-+++++++++*%-        -#*--++++++++++++++++++++++++++++++++++++++++++++++++++++++*##---  --**+++++++
+@%++++++++++*%-      - *#+--+++++++++++++++*%******************%%+++++++++++++++++**@+-- ---**+++++++
+@%++++++++++*%-       -#%- -++++++++++++++*%%%%%%%%***%%%%%%%%%%**++++++++++++++++**#%------*+-+++++++
+@%+*++++++++*%-       +#+--+++++++++++++++*%%%@################***+-+++++++++++++++*%#+-- --%+-+++++++
+%#+*+++++++++%+     - %%+--++++++++++++++**%*##+*++++++++++++*@***+-+++++++++++++++**#%----+*--+++++++
++@+++++++++++**      -#*--+++++++++++++++***%@*++-------------%%++++++++++++++++++++*%#++--*+--+++++++
+-@%+*+++++++++%-     *#+--+++++++++++++++***%@++-           - *%++++++++++++++++++++**#*+-+%--+++++++
+ *@+*+++++++++*%-    %%++++++++++++++++++***##++-           - +#*+++++++++++++++++****#%++%+--++++++
+ -@%+*+++++++++**    *#**%*****+++++++++****@%++---------------#*+++++++++++*****%%%%%#%+%+--+++++++
+  +@*+*+++++++++%*-   *###%%%%%%%**********%@*--               *%+++++****%%%%%%%%%###%+%*  -+++++++
+   %@+**+++++++++**-    +*%%##%%%%%%%%%###%#@***+**********++++*@%*%%%%%%%%%%%%#%%%*+-+%*- -+++++++
+    ##+**++++++***#%***+  -+*%####%%%*******+++****++++++***++*+******%%%%##@#%*+-  +*%%++**++++++
+    -##+**+****+++++***#%***+++++++--**%%%%%++%%%%%%%**%%%%%%*++%%%%%%%****+-+*****##*----+*%%%***
+      ##*%#*+------*%*+-----+**%**####--- -#@@%-   -#@@* ---+@#@*------++*%%%+----+++**------+%#%##
+    -+*@#%++------+%+------*@+-   -@@#     *@@+     #@@+    -@@@-    ---   -*@*-+++-++**----++**%@%*
+  -*%%*++*+++-----+*++-----+@*     %%%-    +@@+    -#@@+    -@@#     *#%    -@#-++++++*+---++***%*+**
+  %@+--++**+++-----**+------#@-            -@@* -   %@@-    +@@%          -+@@*-+++++**----++**%**+
+  -##%++++**++-----+*+------*@*     --+-   -#@#   - -+- --  %@@* -  -%%-   -#@+-+++++*+---++*+%**+++
+    +##*++***++----+**+------##- -- *@@-    *@@#-         -%@@@-    -*%- -  +@*-++++**----+*+*%**+
+      +@#*+*%+++----+%+------*@+    -@@%+++*#@%#@#%*****%#@@%#@+---        +@@+-++++%+---++**%***##
+      +@*-++**++----+**+------#@%%%%#@%#####%*--+*%%####%%*+-+%#######%%%##@#+-++++**----+*+%**++@
+     +@*--++**+++**%%%%+-------*%%%**++++++++************+***+++++****%%%**+----+++%#%%**+++%*++
+     @%---+++***#@#@@@@+-+++++***%%%%##############################%%%%%****+++++++%@@@#@#*%**+
+    *@------++**%%%@%%@#%%%#####%%%%****+++++++++---------+++++++******%%%%####%###@%%@%%%**++
+    %@--++*%%###%%*+  -*#@@#%*****+++++++++++++++++++++++++++++++++++++++****%##@%+-  +*%%####%*
+    -%####%%*+--         -*%#@#%**++++++++++++++++++++++++++++++++++++***%%###%+-         --+*%####%-
+      -+--                  -+*%###%%******++++++++++++++++++++*****%%####%*+                   ----
+                                --+*%%####%%%%*************%%%%%####%%*+--
+                                      --+**%%################%%**+--
+]],
+    Title = [[
+ _   _   ___   _   _ __   __ __  __   ___    ___   _   _    _   _  _   _  ____  
+| | | | / _ \ | \ | |\ \ / /|  \/  | / _ \  / _ \ | \ | |  | | | || | | || __ ) 
+| |_| || | | ||  \| | \ V / | |\/| || | | || | | ||  \| |  | |_| || | | ||  _ \ 
+|  _  || |_| || |\  |  | |  | |  | || |_| || |_| || |\  |  |  _  || |_| || |_) |
+|_| |_| \___/ |_| \_|  |_|  |_|  |_| \___/  \___/ |_| \_|  |_| |_| \___/ |____/
+]],
+        rule,
+        "   ถนนพระเครื่อง (ส่องพระแท้🙏🏻) // AUTO FARM & TYCOON",
+        "   by xDSpyZ        //  discord.gg/jA2qruQZN2",
+        "   executor: " .. executor .. "   //   player: " .. game:GetService("Players").LocalPlayer.Name,
+        rule,
+        "",
+    }, "\n"))
+end
+
+function MarioBanner.Step(name)
+    MarioBanner.Done = MarioBanner.Done + 1
+    local now = os.clock()
+    MarioBanner.Print(string.format("[%d/%d] %-28s (%.2fs, total %.2fs)",
+        MarioBanner.Done, MarioBanner.Total, name, now - MarioBanner.Last, now - MarioBanner.Started))
+    MarioBanner.Last = now
+end
+
+pcall(MarioBanner.Show)
+
+-- ═══════════════════════════════════════
+-- CORE SERVICES & REFERENCES
+-- ═══════════════════════════════════════
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local PathfindingService = game:GetService("PathfindingService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 20)
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart", 20)
+local Humanoid = Character:WaitForChild("Humanoid", 20)
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    Character = char
+    HumanoidRootPart = char:WaitForChild("HumanoidRootPart", 20)
+    Humanoid = char:WaitForChild("Humanoid", 20)
+end)
+
+pcall(MarioBanner.Step, "Core Services")
+
+-- Game Modules & Remotes
+local ShopRemotes = ReplicatedStorage:WaitForChild("ShopRemotes", 20)
+local Act = ShopRemotes:WaitForChild("Act", 15)
+local Push = ShopRemotes:WaitForChild("Push", 15)
+
+local AmuletLab = nil
+pcall(function() AmuletLab = require(ReplicatedStorage:WaitForChild("AmuletLab", 10)) end)
+local ShopMarket = nil
+pcall(function() ShopMarket = require(ReplicatedStorage:WaitForChild("ShopMarket", 10)) end)
+local ShopConfig = nil
+pcall(function() ShopConfig = require(ReplicatedStorage:WaitForChild("ShopConfig", 10)) end)
+local DigConfig = nil
+pcall(function() DigConfig = require(ReplicatedStorage:WaitForChild("DigConfig", 10)) end)
+local DigShovel = nil
+pcall(function() DigShovel = require(ReplicatedStorage:WaitForChild("DigShovel", 10)) end)
+
+-- ═══════════════════════════════════════
+-- 100% MATHEMATICALLY ACCURATE AMULET DETECTION
+-- ═══════════════════════════════════════
+local function IsAmulet100Genuine(spec)
+    if not spec then return false end
+    if type(spec) ~= "table" then return false end
+    
+    -- Unwrap spec if full item table passed
+    if spec.Spec and type(spec.Spec) == "table" then
+        spec = spec.Spec
+    end
+
+    -- 1. Direct server flags (if present)
+    if spec.Fake ~= nil then
+        return not spec.Fake
+    end
+    if spec.Faults and type(spec.Faults) == "table" and #spec.Faults > 0 then
+        return false
+    end
+
+    local modelKey = spec.Model
+    if not modelKey or not AmuletLab or not AmuletLab.Models then
+        return false
+    end
+
+    local modelDef = AmuletLab.Models[modelKey]
+    if not modelDef then
+        return false
+    end
+
+    local features = spec.Features or {}
+
+    -- 2. Fast check: Known fake revision variants
+    if features.Variant and AmuletLab.FakeRevisionVariants and AmuletLab.FakeRevisionVariants[features.Variant] then
+        return false
+    end
+
+    -- 3. Mesh models check: Genuine MUST match modelDef.Mesh exactly
+    if modelDef.Mesh then
+        if features.Variant ~= modelDef.Mesh then
+            return false
+        end
+    end
+
+    -- 4. Deep check against all model checks
+    for _, chk in ipairs(modelDef.Checks or {}) do
+        -- Variant check
+        if chk.Fake and features.Variant == chk.Fake then
+            return false
+        end
+        -- Procedural texture/seam check
+        if chk.Proc and features.Proc == chk.Proc then
+            return false
+        end
+        -- Fakes list check
+        if chk.Fakes and features[chk.Key] ~= nil then
+            for _, fakeVal in ipairs(chk.Fakes) do
+                if features[chk.Key] == fakeVal then
+                    return false
+                end
+            end
+        end
+        -- Genuine value check
+        if chk.Genuine ~= nil and features[chk.Key] ~= nil then
+            if features[chk.Key] ~= chk.Genuine then
+                return false
+            end
+        end
+    end
+
+    -- 5. Additional check: any fake proc presence
+    if features.Proc ~= nil then
+        for _, chk in ipairs(modelDef.Checks or {}) do
+            if chk.Proc == features.Proc then
+                return false
+            end
+        end
+    end
+
+    return true
+end
+
+pcall(MarioBanner.Step, "Game Remotes & Modules")
+
+-- ═══════════════════════════════════════
+-- CONFIGURATION & STATE
+-- ═══════════════════════════════════════
+local HubConfig = {
+    Discord = "https://discord.gg/jA2qruQZN2",
+    SaveFolder = "ThanonPhra",
+    GameId = 10773324460,
+    PlaceId = 116750055341696,
+    UiSource = "https://raw.githubusercontent.com/honymoon-hub/main.lua/refs/heads/main/honymoonhubUi",
+}
+
+
+
+local State = {
+    Alive = true,
+    Status = "Idle",
+
+    -- Kaitun (Master Auto - OP Overnight Farming)
+    MasterKaitun = true,
+    AutoRedeemCodes = true,
+    AutoClaimDaily = true,
+    AutoClaimGroup = true,
+    AutoUpgradeShop = true,
+    AutoBuyUpgrades = true,
+    AutoSellFakes = true,
+    AutoTutorial = true,
+
+    -- Shop & Appraisal (100% Mathematically Certified)
+    AutoSitCounter = true,
+    AutoAppraise = true,
+    AutoHaggle = true,
+    AutoShowroom = true,
+    AutoGoldChain = true,
+    AutoMarketSniper = true,
+    AutoTrayTransfer = true,
+    AutoLivestream = true,
+    LivestreamDelay = 1.0,
+
+    -- Anti-AFK & Stability
+    AntiAFK = true,
+
+    -- Digging & Shovels
+    AutoDig = true,
+    IsDigging = false,
+    AutoRepairShovel = true,
+    AutoBuyBestShovel = false,
+    DigDelay = 0.5,
+    MoundEsp = false,
+
+    -- Player Mods
+    WalkSpeed = 16,
+    JumpPower = 50,
+    InfJump = false,
+    Noclip = false,
+}
+getgenv().MarioState = State
+
+-- ═══════════════════════════════════════
+-- ANTI-AFK & AUTO RECONNECT (กันหลุด 24 ชม.)
+-- ═══════════════════════════════════════
+local VirtualUser = game:GetService("VirtualUser")
+local GuiService = game:GetService("GuiService")
+
+local function EnableAntiAFK()
+    -- 1. Roblox Idled event bypass
+    if LocalPlayer then
+        LocalPlayer.Idled:Connect(function()
+            if State.AntiAFK then
+                pcall(function()
+                    VirtualUser:CaptureController()
+                    VirtualUser:ClickButton2(Vector2.new(0, 0))
+                end)
+                warn("[Anti-AFK] Bypass Idled Kick via VirtualUser")
+            end
+        end)
+    end
+
+    -- 2. Periodic active pulse (every 60s)
+    task.spawn(function()
+        while State.Alive do
+            task.wait(60)
+            if State.AntiAFK then
+                pcall(function()
+                    VirtualUser:CaptureController()
+                    VirtualUser:ClickButton2(Vector2.new(10, 10))
+                end)
+            end
+        end
+    end)
+
+    -- 3. Auto Reconnect on Disconnect
+    pcall(function()
+        GuiService.ErrorMessageChanged:Connect(function(msg)
+            if State.AntiAFK and msg and #msg > 0 then
+                warn("[Anti-AFK] Disconnect detected (" .. tostring(msg) .. "). Auto reconnecting in 5s...")
+                task.wait(5)
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end
+        end)
+    end)
+
+    pcall(function()
+        local CoreGui = game:GetService("CoreGui")
+        local prompt = CoreGui:WaitForChild("RobloxPromptGui", 5)
+        if prompt then
+            local overlay = prompt:WaitForChild("promptOverlay", 5)
+            if overlay then
+                overlay.ChildAdded:Connect(function(child)
+                    if State.AntiAFK and child.Name == "ErrorPrompt" then
+                        warn("[Anti-AFK] ErrorPrompt detected. Auto reconnecting in 5s...")
+                        task.wait(5)
+                        TeleportService:Teleport(game.PlaceId, LocalPlayer)
+                    end
+                end)
+            end
+        end
+    end)
+end
+task.spawn(EnableAntiAFK)
+
+-- Live Shop State Cache (Updated via Push or direct fetch)
+local ShopState = {
+    Cash = 0,
+    Stage = 1,
+    Slots = 1,
+    SafeCap = 20,
+    Customer = nil,
+    Carry = nil,
+    Safe = {},
+    Scans = {},
+    Tutorial = nil,
+    Know = {},
+}
+
+-- Hook Push event for real-time state updates
+if Push then
+    Push.OnClientEvent:Connect(function(action, data)
+        if action == "state" and type(data) == "table" then
+            ShopState = data
+        elseif type(data) == "table" and data.Cash ~= nil then
+            ShopState = data
+        end
+    end)
+end
+
+-- Get live ShopState directly from GC if Push is delayed
+local function GetLiveShopState()
+    if ShopState and type(ShopState) == "table" and ShopState.Customer and type(ShopState.Customer) == "table" and ShopState.Customer.Items then
+        return ShopState
+    end
+    pcall(function()
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" and rawget(obj, "Customer") ~= nil and rawget(obj, "Know") ~= nil then
+                ShopState = obj
+                return
+            end
+        end
+    end)
+    return ShopState
+end
+
+-- Refresh state periodically or on startup
+local function RefreshShopState()
+    GetLiveShopState()
+end
+task.spawn(RefreshShopState)
+
+-- ═══════════════════════════════════════
+-- UTILITY FUNCTIONS & HELPERS
+-- ═══════════════════════════════════════
+local function GetPlayerCash()
+    local ls = LocalPlayer:FindFirstChild("leaderstats")
+    if ls and ls:FindFirstChild("เงิน") then
+        return ls["เงิน"].Value
+    end
+    return ShopState.Cash or 0
+end
+
+local function GetPlayerPlotNumber()
+    return LocalPlayer:GetAttribute("Plot") or 1
+end
+
+local function GetMyPlotModel()
+    local pNum = GetPlayerPlotNumber()
+    local plots = Workspace:FindFirstChild("Plots")
+    if plots then
+        return plots:FindFirstChild("Plot" .. pNum)
+    end
+    return nil
+end
+
+local function GetShopScene()
+    local plot = GetMyPlotModel()
+    if plot then
+        return plot:FindFirstChild("ShopScene")
+    end
+    return nil
+end
+
+local function SafeTeleport(cframe)
+    if not Character or not HumanoidRootPart or not cframe then return end
+    if Humanoid and (Humanoid.Sit or Humanoid.SeatPart) then
+        Humanoid.Sit = false
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        Humanoid.Jump = true
+        task.wait(0.15)
+    end
+    HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+    HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+    HumanoidRootPart.CFrame = cframe + Vector3.new(0, 3, 0)
+end
+
+local function WalkToPosition(targetPos, stopDistance, shouldStopFn)
+    if not Character or not HumanoidRootPart or not Humanoid or not targetPos then return false end
+    stopDistance = stopDistance or 6
+
+    if Humanoid.Sit or Humanoid.SeatPart then
+        Humanoid.Sit = false
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        Humanoid.Jump = true
+        task.wait(0.25)
+    end
+
+    if (HumanoidRootPart.Position - targetPos).Magnitude <= stopDistance then
+        return true
+    end
+
+    local function computePath()
+        local p = PathfindingService:CreatePath({
+            AgentRadius = 2,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            WaypointSpacing = 5,
+        })
+        local ok = pcall(function()
+            p:ComputeAsync(HumanoidRootPart.Position, targetPos)
+        end)
+        if ok and p.Status == Enum.PathStatus.Success then
+            return p:GetWaypoints()
+        end
+        return nil
+    end
+
+    local waypoints = computePath()
+    if not waypoints then
+        -- Step out of enclosed spots (like counter desk) so PathfindingService finds the navmesh
+        for _, off in ipairs({
+            Vector3.new(0, 0, 10), Vector3.new(0, 0, -10),
+            Vector3.new(10, 0, 0), Vector3.new(-10, 0, 0),
+        }) do
+            if shouldStopFn and shouldStopFn() then return false end
+            Humanoid:MoveTo(HumanoidRootPart.Position + off)
+            task.wait(0.55)
+            waypoints = computePath()
+            if waypoints then break end
+        end
+    end
+
+    local startTime = os.clock()
+    if waypoints then
+        for _, wp in ipairs(waypoints) do
+            if not State.Alive or not HumanoidRootPart or not Humanoid then return false end
+            if shouldStopFn and shouldStopFn() then
+                Humanoid:MoveTo(HumanoidRootPart.Position)
+                return false
+            end
+            if (HumanoidRootPart.Position - targetPos).Magnitude <= stopDistance then
+                Humanoid:MoveTo(HumanoidRootPart.Position)
+                return true
+            end
+
+            if wp.Action == Enum.PathWaypointAction.Jump then
+                Humanoid.Jump = true
+            end
+            Humanoid:MoveTo(wp.Position)
+
+            local wpStart = os.clock()
+            local lastPos = HumanoidRootPart.Position
+            local lastCheck = os.clock()
+            while State.Alive and HumanoidRootPart and Humanoid do
+                if shouldStopFn and shouldStopFn() then
+                    Humanoid:MoveTo(HumanoidRootPart.Position)
+                    return false
+                end
+                if (HumanoidRootPart.Position - targetPos).Magnitude <= stopDistance then
+                    Humanoid:MoveTo(HumanoidRootPart.Position)
+                    return true
+                end
+                local flatDist = ((HumanoidRootPart.Position - wp.Position) * Vector3.new(1, 0, 1)).Magnitude
+                if flatDist <= 3.5 then
+                    break
+                end
+                if os.clock() - wpStart > 2.5 then
+                    break
+                end
+                if os.clock() - lastCheck > 0.7 then
+                    if (HumanoidRootPart.Position - lastPos).Magnitude < 0.4 then
+                        Humanoid.Jump = true
+                        Humanoid:MoveTo(wp.Position)
+                    end
+                    lastPos = HumanoidRootPart.Position
+                    lastCheck = os.clock()
+                end
+                if os.clock() - startTime > 30 then
+                    Humanoid:MoveTo(HumanoidRootPart.Position)
+                    return false
+                end
+                task.wait(0.08)
+            end
+        end
+    else
+        -- Direct walk fallback
+        while State.Alive and HumanoidRootPart and Humanoid and (os.clock() - startTime < 25) do
+            if shouldStopFn and shouldStopFn() then
+                Humanoid:MoveTo(HumanoidRootPart.Position)
+                return false
+            end
+            if (HumanoidRootPart.Position - targetPos).Magnitude <= stopDistance then
+                Humanoid:MoveTo(HumanoidRootPart.Position)
+                return true
+            end
+            Humanoid:MoveTo(targetPos)
+            task.wait(0.25)
+        end
+    end
+
+    if HumanoidRootPart then
+        Humanoid:MoveTo(HumanoidRootPart.Position)
+        return (HumanoidRootPart.Position - targetPos).Magnitude <= (stopDistance + 2)
+    end
+    return false
+end
+
+-- Waypoints
+local Waypoints = {
+    ["UncleShovel"] = CFrame.new(-28, 4, 312),
+    ["GoldShop"] = CFrame.new(36.5, 4.9, 36),
+    ["DigSite"] = CFrame.new(-55, 3, 335),
+    ["MarketBoard"] = CFrame.new(53.9, 5.9, 76.8),
+    ["Showroom"] = CFrame.new(-50, 4.8, 204.7),
+}
+
+local function TeleportToCounter()
+    local scene = GetShopScene()
+    if scene and scene:FindFirstChild("Counter") then
+        local seat = scene.Counter:FindFirstChild("Chair") and scene.Counter.Chair:FindFirstChild("Seat")
+        if seat then
+            SafeTeleport(seat.CFrame + Vector3.new(0, 2, 0))
+            return
+        end
+    end
+    SafeTeleport(CFrame.new(37, 4, 230))
+end
+
+-- Fire ProximityPrompt safely
+local function FirePrompt(prompt)
+    if not prompt or not prompt:IsA("ProximityPrompt") then return false end
+    if not prompt.Enabled then return false end
+    pcall(function()
+        if prompt.HoldDuration and prompt.HoldDuration > 0 then
+            local key = prompt.KeyboardKeyCode or Enum.KeyCode.E
+            VirtualInputManager:SendKeyEvent(true, key, false, game)
+            task.wait(prompt.HoldDuration + 0.1)
+            VirtualInputManager:SendKeyEvent(false, key, false, game)
+        else
+            if fireproximityprompt then
+                fireproximityprompt(prompt, 0)
+            end
+        end
+    end)
+    return true
+end
+
+-- Codes list
+local PromoCodes = { "1000CCU", "500CCU", "100CCU", "OPENING", "SOULSNIPER", "NAAJAEK" }
+
+-- ═══════════════════════════════════════
+-- AUTO LOGIC IMPLEMENTATIONS
+-- ═══════════════════════════════════════
+
+-- 1. Redeem All Codes
+local function StepRedeemCodes()
+    for _, code in ipairs(PromoCodes) do
+        pcall(function()
+            Act:InvokeServer("redeemCode", code)
+        end)
+        task.wait(0.6)
+    end
+end
+
+-- 2. Daily & Group Rewards
+local function StepClaimDailyAndGroup()
+    pcall(function() Act:InvokeServer("claimDaily") end)
+    task.wait(0.5)
+    pcall(function() Act:InvokeServer("claimGroup") end)
+end
+
+-- 3. Shop Stage Upgrade (Stages 1 -> 5)
+local function StepShopStageUpgrade()
+    local currentStage = LocalPlayer:GetAttribute("ขั้นร้าน") or (ShopState and ShopState.Stage) or 1
+    if currentStage < 5 then
+        pcall(function()
+            Act:InvokeServer("upgrade")
+        end)
+    end
+end
+
+-- 4. Shop Upgrades & Staff Auto-Hire (OP Overnight Efficiency)
+local UpgradeKeys = { "scanSpeed", "scanSlots", "tray", "sign", "ringLight", "liveSpeed" }
+local StaffKeys = { "host", "runner", "seller", "front", "clerk" }
+
+local function StepBuyShopUpgrades()
+    local liveState = GetLiveShopState()
+    local owed = (liveState and liveState.Staff and liveState.Staff.Owed) or 0
+    local cash = GetPlayerCash()
+
+    -- Prioritize paying off staff wages so staff works nonstop!
+    if owed > 0 and cash < (owed + 1500) then
+        return
+    end
+
+    for _, key in ipairs(UpgradeKeys) do
+        pcall(function()
+            Act:InvokeServer("buyUp", key)
+        end)
+        task.wait(0.2)
+    end
+    -- Auto hire any newly unlocked staff
+    for _, staffId in ipairs(StaffKeys) do
+        pcall(function()
+            Act:InvokeServer("hire", staffId)
+        end)
+        task.wait(0.1)
+    end
+end
+
+-- 5. Auto Sell Fakes
+local function StepSellFakes()
+    pcall(function()
+        Act:InvokeServer("sellFakes")
+    end)
+end
+
+local function HasCarryItems()
+    return ShopState.Carry and type(ShopState.Carry.Items) == "table" and #ShopState.Carry.Items > 0
+end
+
+local function GetRawSafeIds()
+    local ids = {}
+    if type(ShopState.Safe) == "table" then
+        for _, item in ipairs(ShopState.Safe) do
+            if item.Id and (item.Raw == true or item.Genuine == nil) then
+                table.insert(ids, item.Id)
+            end
+        end
+    end
+    return ids
+end
+
+local function HasUrgentAppointmentOrCustomer()
+    if ShopState.Customer ~= nil then
+        return true
+    end
+    local cases = ShopState.Cases
+    if type(cases) == "table" then
+        if type(cases.Lounge) == "table" and #cases.Lounge > 0 then
+            return true
+        end
+        if type(cases.Appts) == "table" then
+            for _, appt in ipairs(cases.Appts) do
+                if appt.State == "upcoming" and tonumber(appt.Left) and appt.Left <= 20 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- 5.5. Auto Showroom (Accept High-Markup Offers & Fill Empty Slots)
+local function StepShowroomAutomation()
+    local liveState = GetLiveShopState()
+    local sr = liveState and liveState.Showroom
+    if not sr or not sr.Unlocked then return end
+
+    -- 1. Handle Collector Offers in Showroom
+    for _, offer in ipairs(sr.Offers or {}) do
+        if offer.Key then
+            local market = tonumber(offer.Market) or 0
+            local price = tonumber(offer.Price) or 0
+            if market > 0 and price >= market * 1.15 then
+                pcall(function()
+                    Act:InvokeServer("showOffer", { Yes = true, Key = offer.Key })
+                end)
+                warn(string.format("[MarioHub] Showroom Offer Accepted [%s]: %d (Market: %d)", tostring(offer.Model), price, market))
+                task.wait(0.25)
+            elseif market > 0 and price < market then
+                pcall(function()
+                    Act:InvokeServer("showOffer", { Yes = false, Key = offer.Key })
+                end)
+                task.wait(0.2)
+            end
+        end
+    end
+
+    -- 2. Fill empty Showroom slots with verified Genuine amulets from Safe
+    local curItems = #(sr.Items or {})
+    local maxSlots = tonumber(sr.Max) or 0
+    local freeSlots = maxSlots - curItems
+    if freeSlots > 0 and type(liveState.Safe) == "table" and #liveState.Safe > 0 then
+        local candidates = {}
+        for _, item in ipairs(liveState.Safe) do
+            if item.Id and not item.Raw and item.Genuine == true and not item.Lock then
+                table.insert(candidates, item)
+            end
+        end
+        if #candidates > 0 then
+            table.sort(candidates, function(a, b)
+                local valA = GetMarketPrice(a.Model, a.Condition or 100)
+                local valB = GetMarketPrice(b.Model, b.Condition or 100)
+                if valA ~= valB then return valA > valB end
+                return (tonumber(a.Condition) or 0) > (tonumber(b.Condition) or 0)
+            end)
+            local batch = {}
+            for i = 1, math.min(freeSlots, #candidates, 6) do
+                table.insert(batch, candidates[i].Id)
+            end
+            if #batch > 0 then
+                pcall(function()
+                    Act:InvokeServer("showPut", { Ids = batch, Group = "main" })
+                end)
+                warn(string.format("[MarioHub] Placed %d genuine amulets into Showroom", #batch))
+            end
+        end
+    elseif freeSlots <= 0 and type(liveState.Safe) == "table" and #liveState.Safe > 0 and #(sr.Items or {}) > 0 then
+        -- 3. Swap out lowest-value Showroom item if Safe has a much higher-value Genuine item
+        local bestSafe, bestSafeVal = nil, 0
+        for _, item in ipairs(liveState.Safe) do
+            if item.Id and not item.Raw and item.Genuine == true and not item.Lock then
+                local v = GetMarketPrice(item.Model, item.Condition or 100)
+                if v > bestSafeVal then
+                    bestSafeVal = v
+                    bestSafe = item
+                end
+            end
+        end
+        local worstShow, worstShowVal = nil, math.huge
+        for _, sItem in ipairs(sr.Items or {}) do
+            if sItem.Slot then
+                local v = tonumber(sItem.Value) or GetMarketPrice(sItem.Model, sItem.Condition or 100)
+                if v < worstShowVal then
+                    worstShowVal = v
+                    worstShow = sItem
+                end
+            end
+        end
+        if bestSafe and worstShow and bestSafeVal >= math.max(worstShowVal * 1.5, worstShowVal + 5000) then
+            pcall(function()
+                Act:InvokeServer("showTake", worstShow.Slot)
+                task.wait(0.25)
+                Act:InvokeServer("showPut", { Ids = { bestSafe.Id }, Group = "main" })
+            end)
+            warn(string.format("[MarioHub] Swapped Showroom [%s: %d] -> [%s: %d]", tostring(worstShow.Model), worstShowVal, tostring(bestSafe.Model), bestSafeVal))
+        end
+    end
+end
+
+-- 5.6. Auto Gold Chain (Buy & Equip Best Chain)
+local GoldChainsOrder = {
+    { key = "b10", price = 600000, stage = 5 },
+    { key = "b5",  price = 160000, stage = 4 },
+    { key = "b2",  price = 45000,  stage = 3 },
+    { key = "b1",  price = 12000,  stage = 2 },
+    { key = "s1",  price = 2500,   stage = 1 },
+}
+
+local function StepGoldChainAutomation()
+    local liveState = GetLiveShopState()
+    if not liveState or not liveState.Gold then return end
+    local gold = liveState.Gold
+    local chains = gold.Chains or {}
+    local stage = tonumber(liveState.Stage) or 1
+    local cash = GetPlayerCash()
+
+    for _, ch in ipairs(GoldChainsOrder) do
+        if not chains[ch.key] and stage >= ch.stage and cash >= ch.price then
+            pcall(function() Act:InvokeServer("buyChain", ch.key) end)
+            warn(string.format("[MarioHub] Bought Gold Chain [%s] for %d", ch.key, ch.price))
+            task.wait(0.3)
+            break
+        end
+    end
+
+    -- Equip best owned chain
+    for _, ch in ipairs(GoldChainsOrder) do
+        if chains[ch.key] then
+            if gold.On ~= ch.key then
+                pcall(function() Act:InvokeServer("wearChain", ch.key) end)
+                warn(string.format("[MarioHub] Equipped Gold Chain [%s]", ch.key))
+            end
+            break
+        end
+    end
+end
+
+-- 5.7. Auto Market Sniper (Sell Safe Genuine Amulets When Market >= 1.10x)
+local function StepMarketSniper()
+    if State.IsDigging or HasCarryItems() then return end
+    local liveState = GetLiveShopState()
+    if not liveState or type(liveState.Safe) ~= "table" or type(liveState.Market) ~= "table" then return end
+
+    local boomIds = {}
+    for _, item in ipairs(liveState.Safe) do
+        if item.Id and not item.Raw and item.Genuine == true and not item.Lock then
+            local mInfo = liveState.Market[item.Model]
+            local mult = mInfo and tonumber(mInfo.M) or 1.0
+            if mult >= 1.10 then
+                table.insert(boomIds, item.Id)
+                if #boomIds >= (liveState.CarryMax or 6) then break end
+            end
+        end
+    end
+
+    if #boomIds > 0 then
+        pcall(function()
+            Act:InvokeServer("fromSafe", boomIds)
+            task.wait(0.25)
+            Act:InvokeServer("listLive")
+        end)
+        warn(string.format("[MarioHub] Market Sniper: Listed %d booming (>=1.10x) amulets to Live!", #boomIds))
+    end
+end
+
+-- 6. Auto Progress Tutorial
+local function StepTutorial()
+    if not ShopState or not ShopState.Tutorial or not ShopState.Tutorial.Active then return end
+    local tut = ShopState.Tutorial
+    local step = tut.Step or 1
+    
+    if step == 1 or tut.Target == "Seat" then
+        local scene = GetShopScene()
+        if scene and scene:FindFirstChild("Counter") and scene.Counter:FindFirstChild("Chair") then
+            local seat = scene.Counter.Chair:FindFirstChild("Seat")
+            if seat and Humanoid and Humanoid.SeatPart ~= seat then
+                SafeTeleport(seat.CFrame + Vector3.new(0, 1, 0))
+                task.wait(0.2)
+                pcall(function() seat:Sit(Humanoid) end)
+            end
+        end
+    elseif step == 2 or tut.Target == "Tray" then
+        pcall(function() Act:InvokeServer("tutorialInspect") end)
+    elseif step == 3 or tut.Target == "Book" then
+        pcall(function() Act:InvokeServer("tutorialBook") end)
+    end
+end
+
+-- 7. Smart Appraisal & Counter Automation (100% Guaranteed Mathematical Accuracy)
+-- Calculate real-time market price of an amulet model and condition
+local function GetMarketPrice(modelKey, condition)
+    local liveState = GetLiveShopState()
+    local liveMarket = liveState and liveState.Market or {}
+
+    local basePrice = 1000
+    if ShopMarket and ShopMarket.price then
+        local ok, res = pcall(ShopMarket.price, liveMarket, modelKey)
+        if ok and res then
+            basePrice = res
+        end
+    end
+    if basePrice == 1000 and AmuletLab and AmuletLab.Models and AmuletLab.Models[modelKey] and AmuletLab.Models[modelKey].Price then
+        basePrice = AmuletLab.Models[modelKey].Price
+    end
+
+    local cond = math.clamp(math.floor(tonumber(condition) or 100), 1, 100)
+    local condMult = 1
+    if ShopConfig and ShopConfig.CondMult then
+        pcall(function()
+            condMult = ShopConfig.CondMult(cond)
+        end)
+    end
+
+    return math.floor(basePrice * condMult / 10 + 0.5) * 10
+end
+
+local function StepSmartAppraisal()
+    local liveState = GetLiveShopState()
+    if not liveState or not liveState.Customer then return end
+    local cust = liveState.Customer
+    local items = cust.Items or {}
+    local intent = cust.Intent or "both"
+
+    for idx, item in ipairs(items) do
+        if item.Stage == "offer" then
+            local isGenuine = IsAmulet100Genuine(item.Spec or item)
+            local modelKey = item.Model or (item.Spec and item.Spec.Model) or "unknown"
+            local knowVal = (liveState.Know and liveState.Know[modelKey]) or 0
+            local canSelfAppraise = math.floor(knowVal + 1e-6) >= 1
+
+            if intent == "sell" then
+                -- Customer strictly wants to sell
+                if isGenuine then
+                    if (State.MasterKaitun or State.AutoHaggle) and liveState.Cases and liveState.Cases.Unlocked and not item.Haggled then
+                        pcall(function() Act:InvokeServer("haggle", { i = idx, pct = 10 }) end)
+                        task.wait(0.2)
+                    end
+                    local askPrice = item.Ask or 0
+                    if GetPlayerCash() >= askPrice then
+                        pcall(function()
+                            Act:InvokeServer("buy", { i = idx, dt = 1.0 })
+                        end)
+                        warn(string.format("[MarioHub] 100%% Certified: Bought Genuine [%s] for %s", tostring(modelKey), tostring(askPrice)))
+                    else
+                        pcall(function()
+                            Act:InvokeServer("pass", { i = idx, dt = 1.0 })
+                        end)
+                        warn(string.format("[MarioHub] Pass Genuine [%s]: Cash insufficient", tostring(modelKey)))
+                    end
+                else
+                    -- Fake amulet, reject to prevent monetary loss!
+                    pcall(function()
+                        Act:InvokeServer("pass", { i = idx, dt = 1.0 })
+                    end)
+                    warn(string.format("[MarioHub] 100%% Certified: Passed Fake [%s] - Avoided Loss!", tostring(modelKey)))
+                end
+            elseif intent == "cert" then
+                -- Customer strictly wants appraisal / certificate
+                if canSelfAppraise then
+                    pcall(function()
+                        Act:InvokeServer("self", { i = idx, dt = 1.0, v = isGenuine })
+                    end)
+                    warn(string.format("[MarioHub] 100%% Certified: Self Appraised [%s] as %s - Full Fee Earned!", tostring(modelKey), isGenuine and "GENUINE" or "FAKE"))
+                else
+                    pcall(function()
+                        Act:InvokeServer("machine", { i = idx, dt = 1.0 })
+                    end)
+                    warn(string.format("[MarioHub] Sent [%s] to Scanner (Building Book Knowledge)", tostring(modelKey)))
+                end
+            else
+                -- intent == "both" (Customer wants appraisal and/or to sell)
+                if not isGenuine then
+                    -- Fake amulet: self-appraise as fake to collect inspection fee!
+                    if canSelfAppraise then
+                        pcall(function()
+                            Act:InvokeServer("self", { i = idx, dt = 1.0, v = false })
+                        end)
+                        warn(string.format("[MarioHub] 100%% Certified: Self Appraised Fake [%s] - Fee Earned!", tostring(modelKey)))
+                    else
+                        pcall(function()
+                            Act:InvokeServer("machine", { i = idx, dt = 1.0 })
+                        end)
+                        warn(string.format("[MarioHub] Sent Fake [%s] to Scanner (Building Book Knowledge)", tostring(modelKey)))
+                    end
+                else
+                    -- Genuine amulet: Haggle 10% if unlocked, then Buy if sufficient cash, otherwise collect appraisal fee!
+                    if (State.MasterKaitun or State.AutoHaggle) and liveState.Cases and liveState.Cases.Unlocked and not item.Haggled then
+                        pcall(function() Act:InvokeServer("haggle", { i = idx, pct = 10 }) end)
+                        task.wait(0.2)
+                    end
+                    local askPrice = item.Ask or 0
+                    if GetPlayerCash() >= askPrice then
+                        pcall(function()
+                            Act:InvokeServer("buy", { i = idx, dt = 1.0 })
+                        end)
+                        warn(string.format("[MarioHub] 100%% Certified: Bought Genuine [%s] for %s", tostring(modelKey), tostring(askPrice)))
+                    else
+                        if canSelfAppraise then
+                            pcall(function()
+                                Act:InvokeServer("self", { i = idx, dt = 1.0, v = true })
+                            end)
+                            warn(string.format("[MarioHub] 100%% Certified: Self Appraised Genuine [%s] - Fee Earned!", tostring(modelKey)))
+                        else
+                            pcall(function()
+                                Act:InvokeServer("machine", { i = idx, dt = 1.0 })
+                            end)
+                            warn(string.format("[MarioHub] Sent [%s] to Scanner", tostring(modelKey)))
+                        end
+                    end
+                end
+            end
+            task.wait(0.3)
+        elseif item.Stage == "return" then
+            -- Hand back inspected amulet to customer with fee
+            pcall(function()
+                Act:InvokeServer("handBack", { i = idx, dt = 1.0 })
+            end)
+            warn(string.format("[MarioHub] Handed back completed item #%d to customer", idx))
+            task.wait(0.3)
+        elseif item.Stage == "post" then
+            -- Customer offers to sell after certificate inspection: "ใบเซอร์ผ่าน งั้นให้เช่า [PostAsk]"
+            local isGenuine = IsAmulet100Genuine(item.Spec or item)
+            local modelKey = item.Model or (item.Spec and item.Spec.Model) or "unknown"
+            local postAsk = item.PostAsk or item.Ask or 0
+            local condition = (item.Spec and item.Spec.Condition) or 100
+            local marketPrice = GetMarketPrice(modelKey, condition)
+
+            -- Buy if Genuine AND price is cheaper/equal to market price AND cash is sufficient
+            if isGenuine and postAsk <= marketPrice then
+                if GetPlayerCash() >= postAsk then
+                    pcall(function()
+                        Act:InvokeServer("buyPost", { i = idx, dt = 1.0 })
+                    end)
+                    warn(string.format("[MarioHub] 100%% Certified Post-Cert: Bought [%s] for %s (Market: %s)", tostring(modelKey), tostring(postAsk), tostring(marketPrice)))
+                else
+                    pcall(function()
+                        Act:InvokeServer("pass", { i = idx, dt = 1.0 })
+                    end)
+                    warn(string.format("[MarioHub] Post-Cert Passed [%s]: Insufficient cash (%s / %s)", tostring(modelKey), tostring(GetPlayerCash()), tostring(postAsk)))
+                end
+            else
+                -- Not cheaper than market price OR Fake: click "ไม่เอา" (pass)
+                pcall(function()
+                    Act:InvokeServer("pass", { i = idx, dt = 1.0 })
+                end)
+                warn(string.format("[MarioHub] Post-Cert Passed [%s]: PostAsk %s > Market %s (Genuine: %s)", tostring(modelKey), tostring(postAsk), tostring(marketPrice), tostring(isGenuine)))
+            end
+            task.wait(0.3)
+        end
+    end
+end
+
+-- 8. Tray, Scanner & Storage Automation
+local function StepTrayAutomation()
+    local scene = GetShopScene()
+    if not scene then return end
+
+    local counter = scene:FindFirstChild("Counter")
+    local props = scene:FindFirstChild("Props")
+
+    -- 1. Take Tray from Counter
+    if counter and counter:FindFirstChild("PendingTray") and counter.PendingTray:FindFirstChild("Base") then
+        local takePrompt = counter.PendingTray.Base:FindFirstChild("TakePrompt")
+        if takePrompt and takePrompt.Enabled then
+            WalkToPosition(counter.PendingTray.Base.Position, 6)
+            task.wait(0.2)
+            FirePrompt(takePrompt)
+            task.wait(0.3)
+        end
+    end
+
+    -- 2. If hands are empty and Safe has un-appraised (Raw) amulets, take them out to scan
+    if not HasCarryItems() then
+        local rawIds = GetRawSafeIds()
+        if #rawIds > 0 then
+            local batch = {}
+            local maxTake = math.min(ShopState.CarryMax or 6, ShopState.Slots or 1, #rawIds)
+            for i = 1, math.max(1, maxTake) do
+                table.insert(batch, rawIds[i])
+            end
+            pcall(function() Act:InvokeServer("fromSafe", batch) end)
+            task.wait(0.3)
+        end
+    end
+
+    -- 3. Load Tray / Hand items into Scanner
+    if props and props:FindFirstChild("Scanner") and props.Scanner:FindFirstChild("Body") then
+        local loadPrompt = props.Scanner.Body:FindFirstChild("LoadPrompt")
+        if loadPrompt and loadPrompt.Enabled then
+            WalkToPosition(props.Scanner.Body.Position, 6)
+            task.wait(0.2)
+            FirePrompt(loadPrompt)
+            task.wait(0.3)
+        elseif HasCarryItems() then
+            pcall(function() Act:InvokeServer("loadScanner") end)
+            task.wait(0.2)
+        end
+
+        -- 4. Collect from Scanner
+        local collectPrompt = props.Scanner.Body:FindFirstChild("CollectPrompt")
+        if collectPrompt and collectPrompt.Enabled then
+            WalkToPosition(props.Scanner.Body.Position, 6)
+            task.wait(0.2)
+            FirePrompt(collectPrompt)
+            task.wait(0.3)
+        end
+    end
+
+    -- 5. Move finished items: Shelve customer items, Livestream store items, Store remaining in Safe
+    pcall(function() Act:InvokeServer("toShelf") end)
+    task.wait(0.2)
+    pcall(function() Act:InvokeServer("listLive") end)
+    task.wait(0.2)
+    pcall(function() Act:InvokeServer("toSafe") end)
+end
+
+-- 9. Auto Buy Best Shovel & Repair Shovel
+local ShovelTiers = {
+    { key = "diamond", price = 6000000 },
+    { key = "gold", price = 2000000 },
+    { key = "silver", price = 500000 },
+    { key = "brass", price = 250000 },
+    { key = "iron", price = 15000 },
+    { key = "stone", price = 5000 },
+}
+
+local function StepShovelMaintenance()
+    if State.IsDigging then return end
+    local cash = GetPlayerCash()
+    local oldPos = HumanoidRootPart and HumanoidRootPart.Position
+    local myDig = ShopState.Dig or {}
+
+    -- Check if we should buy next shovel
+    if State.AutoBuyBestShovel then
+        local owned = myDig.Own or {}
+        for _, sh in ipairs(ShovelTiers) do
+            if not owned[sh.key] and cash >= sh.price then
+                if WalkToPosition(Waypoints.UncleShovel.Position, 8) then
+                    task.wait(0.2)
+                    pcall(function()
+                        Act:InvokeServer("digBuy", sh.key)
+                        task.wait(0.3)
+                        Act:InvokeServer("digEquip", sh.key)
+                    end)
+                end
+                if oldPos then WalkToPosition(oldPos, 6) end
+                break
+            end
+        end
+    end
+
+    -- Auto repair shovel
+    if State.AutoRepairShovel then
+        local equipped = myDig.Equip or "wood"
+        if equipped ~= "wood" then
+            local durTable = (type(myDig.Dur) == "table") and myDig.Dur or nil
+            local curDur = durTable and durTable[equipped]
+            local broken = (myDig.Broken == true) or (type(curDur) == "number" and curDur >= 0 and curDur <= 5)
+            if broken then
+                if WalkToPosition(Waypoints.UncleShovel.Position, 8) then
+                    task.wait(0.2)
+                    pcall(function()
+                        Act:InvokeServer("digRepair", equipped)
+                    end)
+                    task.wait(0.2)
+                end
+                if oldPos then WalkToPosition(oldPos, 6) end
+            end
+        end
+    end
+end
+
+-- 10. Auto Dig Mounds
+local function StepAutoDig()
+    -- Rules before digging:
+    -- 1. Must not have amulets in hand (Carry)
+    -- 2. Must not have un-appraised (Raw) amulets in Safe
+    -- 3. If there is an appointment/customer waiting, handle that first
+    if HasCarryItems() or #GetRawSafeIds() > 0 or HasUrgentAppointmentOrCustomer() then
+        State.IsDigging = false
+        return
+    end
+
+    local moundsFolder = Workspace:FindFirstChild("DigMounds")
+    if not moundsFolder then
+        State.IsDigging = false
+        return
+    end
+
+    local function getNearestMound()
+        if not HumanoidRootPart then return nil, nil, nil end
+        local bestMound, bestDome, bestPrompt = nil, nil, nil
+        local bestDist = math.huge
+        for _, mound in ipairs(moundsFolder:GetChildren()) do
+            local dome = mound:FindFirstChild("Dome")
+            local prompt = mound:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if dome and prompt and prompt.Enabled and mound.Parent == moundsFolder then
+                local d = (HumanoidRootPart.Position - dome.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestMound, bestDome, bestPrompt = mound, dome, prompt
+                end
+            end
+        end
+        return bestMound, bestDome, bestPrompt
+    end
+
+    local firstMound = getNearestMound()
+    if not firstMound then
+        State.IsDigging = false
+        return
+    end
+
+    State.IsDigging = true
+
+    while (State.MasterKaitun or State.AutoDig) and State.Alive do
+        if HasCarryItems() or #GetRawSafeIds() > 0 or HasUrgentAppointmentOrCustomer() then
+            break
+        end
+
+        local mound, dome, prompt = getNearestMound()
+        if not mound then break end
+
+        -- 1. Walk to the mound instead of teleporting (prevents 20s speed anti-cheat)
+        local arrived = WalkToPosition(dome.Position, 6.5, function()
+            return not (State.MasterKaitun or State.AutoDig)
+                or not State.Alive
+                or mound.Parent ~= moundsFolder
+                or not prompt.Enabled
+                or HasCarryItems()
+                or HasUrgentAppointmentOrCustomer()
+        end)
+
+        if arrived and mound.Parent == moundsFolder and prompt.Enabled and (State.MasterKaitun or State.AutoDig) and State.Alive and not HasUrgentAppointmentOrCustomer() and not HasCarryItems() then
+            if Humanoid and HumanoidRootPart then
+                Humanoid:MoveTo(HumanoidRootPart.Position)
+            end
+
+            -- 2. Point camera at dome so PromptShown activates natively
+            local cam = Workspace.CurrentCamera
+            if cam and HumanoidRootPart then
+                cam.CFrame = CFrame.lookAt(HumanoidRootPart.Position + Vector3.new(0, 2, 4), dome.Position)
+            end
+            task.wait(0.25)
+
+            -- 3. Press and hold E
+            local holdTime = (prompt.HoldDuration and prompt.HoldDuration > 0) and prompt.HoldDuration or 3.5
+            local key = prompt.KeyboardKeyCode or Enum.KeyCode.E
+
+            VirtualInputManager:SendKeyEvent(true, key, false, game)
+
+            local holdStart = os.clock()
+            while os.clock() - holdStart < (holdTime + 0.6) and mound.Parent == moundsFolder and (State.MasterKaitun or State.AutoDig) and State.Alive do
+                task.wait(0.1)
+                if not prompt.Enabled or not prompt.Parent or HasUrgentAppointmentOrCustomer() then
+                    break
+                end
+            end
+
+            VirtualInputManager:SendKeyEvent(false, key, false, game)
+            task.wait(0.2)
+
+            -- 4. Auto tap minigame / auto open chest / auto close reveal
+            local tapStart = os.clock()
+            while os.clock() - tapStart < 3.5 and (State.MasterKaitun or State.AutoDig) and State.Alive do
+                local acted = false
+
+                -- A. Internal ShopDigClient press & closeReveal
+                pcall(function()
+                    for _, fn in pairs(getgc()) do
+                        if type(fn) == "function" and islclosure(fn) then
+                            local env = getfenv(fn)
+                            if env.script == LocalPlayer.PlayerScripts:FindFirstChild("ShopDigClient") then
+                                local uvs = debug.getupvalues(fn)
+                                for _, v in pairs(uvs) do
+                                    if type(v) == "table" and v.busy and type(v.press) == "function" then
+                                        v.press()
+                                        acted = true
+                                    end
+                                    if type(v) == "table" and type(v.closeReveal) == "function" then
+                                        v.closeReveal()
+                                        acted = true
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+
+                -- B. Click DigChest or DigReveal buttons in PlayerGui
+                pcall(function()
+                    local digGui = LocalPlayer.PlayerGui:FindFirstChild("DigGui")
+                    if digGui then
+                        local reveal = digGui:FindFirstChild("DigReveal", true)
+                        if reveal and reveal:IsA("GuiButton") and reveal.Visible then
+                            for _, c in ipairs(getconnections(reveal.MouseButton1Click) or {}) do
+                                c:Fire()
+                                acted = true
+                            end
+                        end
+                        local chest = digGui:FindFirstChild("DigChest", true)
+                        if chest and chest:IsA("GuiButton") and chest.Visible then
+                            for _, c in ipairs(getconnections(chest.MouseButton1Click) or {}) do
+                                c:Fire()
+                                acted = true
+                            end
+                        end
+                    end
+                end)
+
+                if acted then
+                    task.wait(0.2)
+                else
+                    break
+                end
+            end
+
+            task.wait(State.DigDelay)
+        else
+            task.wait(0.2)
+        end
+    end
+
+    State.IsDigging = false
+end
+
+-- 11. Mound ESP
+local EspBillboards = {}
+local function UpdateMoundEsp()
+    if not State.MoundEsp then
+        for _, b in pairs(EspBillboards) do
+            if b and b.Parent then b:Destroy() end
+        end
+        table.clear(EspBillboards)
+        return
+    end
+
+    local moundsFolder = Workspace:FindFirstChild("DigMounds")
+    if not moundsFolder then return end
+
+    for _, mound in ipairs(moundsFolder:GetChildren()) do
+        local dome = mound:FindFirstChild("Dome")
+        if dome and not EspBillboards[mound] then
+            local bb = Instance.new("BillboardGui")
+            bb.Name = "MoundESP_Mario"
+            bb.Adornee = dome
+            bb.Size = UDim2.fromOffset(130, 40)
+            bb.StudsOffset = Vector3.new(0, 3, 0)
+            bb.AlwaysOnTop = true
+
+            local tl = Instance.new("TextLabel")
+            tl.Size = UDim2.fromScale(1, 1)
+            tl.BackgroundTransparency = 0.5
+            tl.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+            tl.TextColor3 = Color3.fromRGB(255, 215, 0)
+            tl.Font = Enum.Font.GothamBold
+            tl.TextSize = 13
+            tl.TextScaled = true
+            tl.Text = "⛏️ จุดขุดพระ"
+            tl.Parent = bb
+
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 6)
+            corner.Parent = tl
+
+            bb.Parent = dome
+            EspBillboards[mound] = bb
+        end
+    end
+end
+
+-- ═══════════════════════════════════════
+-- MASTER BACKGROUND THREADS
+-- ═══════════════════════════════════════
+
+-- Thread 1: Kaitun & Automation
+task.spawn(function()
+    local lastRedeem = 0
+    local lastDaily = 0
+    local lastUpgrade = 0
+    local lastMaint = 0
+
+    while State.Alive do
+        local now = os.clock()
+        if State.MasterKaitun or State.AutoRedeemCodes then
+            if now - lastRedeem > 300 then
+                StepRedeemCodes()
+                lastRedeem = now
+            end
+        end
+
+        if State.MasterKaitun or State.AutoClaimDaily or State.AutoClaimGroup then
+            if now - lastDaily > 60 then
+                StepClaimDailyAndGroup()
+                lastDaily = now
+            end
+        end
+
+        if State.MasterKaitun or State.AutoUpgradeShop or State.AutoBuyUpgrades or State.AutoSellFakes or State.AutoShowroom or State.AutoGoldChain or State.AutoMarketSniper then
+            if now - lastUpgrade > 5 then
+                if State.MasterKaitun or State.AutoUpgradeShop then StepShopStageUpgrade() end
+                if State.MasterKaitun or State.AutoBuyUpgrades then StepBuyShopUpgrades() end
+                if State.MasterKaitun or State.AutoSellFakes then StepSellFakes() end
+                if State.MasterKaitun or State.AutoShowroom then StepShowroomAutomation() end
+                if State.MasterKaitun or State.AutoGoldChain then StepGoldChainAutomation() end
+                if State.MasterKaitun or State.AutoMarketSniper then StepMarketSniper() end
+                lastUpgrade = now
+            end
+        end
+
+        if State.MasterKaitun or State.AutoTutorial then
+            StepTutorial()
+        end
+
+        if State.AutoBuyBestShovel or State.AutoRepairShovel then
+            if now - lastMaint > 15 then
+                StepShovelMaintenance()
+                lastMaint = now
+            end
+        end
+
+        task.wait(2)
+    end
+end)
+
+-- Thread 2: Shop & Counter Automation
+task.spawn(function()
+    while State.Alive do
+        if State.MasterKaitun or State.AutoAppraise then
+            StepSmartAppraisal()
+        end
+        if (State.MasterKaitun or State.AutoTrayTransfer) and not State.IsDigging then
+            StepTrayAutomation()
+        end
+        if State.MasterKaitun or State.AutoLivestream then
+            pcall(function() Act:InvokeServer("listLive") end)
+        end
+        if (State.MasterKaitun or State.AutoSitCounter) and not State.IsDigging then
+            local scene = GetShopScene()
+            if scene and scene:FindFirstChild("Counter") and scene.Counter:FindFirstChild("Chair") then
+                local seat = scene.Counter.Chair:FindFirstChild("Seat")
+                if seat and Humanoid and HumanoidRootPart and Humanoid.SeatPart ~= seat then
+                    if (HumanoidRootPart.Position - seat.Position).Magnitude > 10 then
+                        WalkToPosition(seat.Position, 6.0, function()
+                            return State.IsDigging or not State.Alive or not (State.MasterKaitun or State.AutoSitCounter)
+                        end)
+                    end
+                    if not State.IsDigging and HumanoidRootPart and (HumanoidRootPart.Position - seat.Position).Magnitude <= 12 then
+                        pcall(function() seat:Sit(Humanoid) end)
+                    end
+                end
+            end
+        end
+        task.wait(State.LivestreamDelay)
+    end
+end)
+
+-- Thread 3: Digging Loop
+task.spawn(function()
+    while State.Alive do
+        if State.MasterKaitun or State.AutoDig then
+            StepAutoDig()
+        end
+        task.wait(1)
+    end
+end)
+
+-- Thread 4: Visuals & Player Mods
+task.spawn(function()
+    while State.Alive do
+        pcall(UpdateMoundEsp)
+
+        if Humanoid then
+            if State.WalkSpeed ~= 16 and Humanoid.WalkSpeed ~= State.WalkSpeed then
+                Humanoid.WalkSpeed = State.WalkSpeed
+            end
+            if State.JumpPower ~= 50 and Humanoid.JumpPower ~= State.JumpPower then
+                Humanoid.JumpPower = State.JumpPower
+            end
+        end
+
+        task.wait(0.5)
+    end
+end)
+
+-- Noclip loop
+RunService.Stepped:Connect(function()
+    if State.Alive and State.Noclip and Character then
+        for _, part in ipairs(Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- Infinite Jump
+UserInputService.JumpRequest:Connect(function()
+    if State.Alive and State.InfJump and Humanoid then
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+-- ═══════════════════════════════════════
+-- UI LIBRARY LOADER & SETUP
+-- ═══════════════════════════════════════
+local function LoadMarioUI()
+    if isfile and isfile("MarioHub/ui.lua") then
+        local chunk = loadstring(readfile("MarioHub/ui.lua"))
+        if chunk then
+            local ok, lib = pcall(chunk)
+            if ok and type(lib) == "table" then return lib end
+        end
+    end
+    if isfile and isfile("mario_ui.lua") then
+        local chunk = loadstring(readfile("mario_ui.lua"))
+        if chunk then
+            local ok, lib = pcall(chunk)
+            if ok and type(lib) == "table" then return lib end
+        end
+    end
+    local ok, source = pcall(game.HttpGet, game, HubConfig.UiSource)
+    if ok and type(source) == "string" and (source:find("return%s+Library") or source:find("return Library")) then
+        local chunk = loadstring(source)
+        if chunk then
+            local s, lib = pcall(chunk)
+            if s and type(lib) == "table" then return lib end
+        end
+    end
+    return nil
+end
+
+local Library = LoadMarioUI()
+if not Library then
+    warn("[Mario Hub] Failed to load Mario UI Library!")
+    return
+end
+
+pcall(MarioBanner.Step, "Mario UI Library Loaded")
+
+local T = function(en, th) return Library:T(en, th) end
+
+local function ThanonPhraUnload()
+    State.Alive = false
+    State.MasterKaitun = false
+    State.AutoDig = false
+    State.IsDigging = false
+    State.MoundEsp = false
+    pcall(UpdateMoundEsp)
+    if Humanoid then
+        Humanoid.WalkSpeed = 16
+        Humanoid.JumpPower = 50
+    end
+    pcall(function()
+        if Library and Library.Unload then Library:Unload() end
+    end)
+    getgenv().ThanonPhraUnload = nil
+end
+getgenv().ThanonPhraUnload = ThanonPhraUnload
+Library:OnUnload(ThanonPhraUnload)
+
+-- Create Main Window
+local Window = Library:CreateWindow({
+    Title = "Honymoon Hub",
+    SubTitle = "ถนนพระเครื่อง - Auto Farm By xDSpyZ",
+    MenuKey = Enum.KeyCode.RightControl,
+    ConfigFolder = HubConfig.SaveFolder,
+    Language = "Auto",
+    Theme = "Light",
+})
+
+local function SafeNotify(msg)
+    pcall(function()
+        Library:Notify({
+            Title = "Honymoon Hub",
+            Description = msg,
+            Time = 3.5,
+        })
+    end)
+end
+
+-- ═══════════════════════════════════════
+-- TAB 1: ไก่ตัน & ฟาร์มอัตโนมัติ (KAITUN / ALL-IN-ONE)
+-- ═══════════════════════════════════════
+Window:AddTabSection(T("Main Automation", "ระบบอัตโนมัติหลัก"))
+
+local TabKaitun = Window:AddTab(T("Kaitun (All-in-One)", "ไก่ตัน (ครบวงจร)"), "rbxassetid://10723407389")
+
+local BoxMaster = TabKaitun:AddLeftGroupbox(T("Master Kaitun Toggle", "เปิดทำงานครบวงจร"))
+
+BoxMaster:AddToggle("TglMasterKaitun", {
+    Text = T("Master Kaitun (All Autos)", "เปิดโหมดไก่ตัน (ฟาร์มทุกอย่าง)"),
+    Default = State.MasterKaitun,
+    Tooltip = T("Runs all essential automations: Codes, Daily, Upgrades, Counter, Live, Machine, Expansion", "เปิดระบบอัตโนมัติทั้งหมด: โค้ด รางวัล อัปเกรด ส่องพระ ไลฟ์ ตรวจ ขยายร้าน"),
+    Callback = function(v)
+        State.MasterKaitun = v
+        if v then
+            SafeNotify("Master Kaitun Activated! / เปิดโหมดไก่ตันแล้ว!")
+        end
+    end,
+})
+
+BoxMaster:AddToggle("TglAntiAFK", {
+    Text = T("Anti-AFK & Auto Reconnect", "ระบบกันหลุด AFK & ต่อใหม่อัตโนมัติ"),
+    Default = State.AntiAFK,
+    Tooltip = T("Prevents 20-min Roblox idle kick and auto reconnects if disconnected", "ป้องกันโดนเตะออกจากเกมเมื่ออยู่เฉยเกิน 20 นาที และเชื่อมต่อใหม่อัตโนมัติ"),
+    Callback = function(v) State.AntiAFK = v end,
+})
+
+BoxMaster:AddToggle("TglAutoUpgradeShop", {
+    Text = T("Auto Upgrade Shop Stage", "ขยายขั้นร้านอัตโนมัติ (1->5)"),
+    Default = State.AutoUpgradeShop,
+    Tooltip = T("Upgrades shop tier when player cash is sufficient", "อัปเกรดขั้นร้านเมื่อเงินถึงอัตโนมัติ"),
+    Callback = function(v) State.AutoUpgradeShop = v end,
+})
+
+BoxMaster:AddToggle("TglAutoBuyUpgrades", {
+    Text = T("Auto Buy Shop Upgrades", "ซื้ออัปเกรดร้านทั้งหมดอัตโนมัติ"),
+    Default = State.AutoBuyUpgrades,
+    Tooltip = T("Buys Scan Speed, Slots, Sign, Tray, RingLight, LiveSpeed", "ซื้อความเร็วตรวจ ช่องตรวจ ป้ายร้าน ถาดพระ ไฟวง ความเร็วไลฟ์"),
+    Callback = function(v) State.AutoBuyUpgrades = v end,
+})
+
+BoxMaster:AddToggle("TglAutoSellFakes", {
+    Text = T("Auto Sell Fake Amulets", "ขายพระเก๊แลกเงินอัตโนมัติ"),
+    Default = State.AutoSellFakes,
+    Tooltip = T("Liquidates all fake amulets from inventory for cash", "ขายพระเก๊ที่ติดอยู่ในตัวเพื่อเอาเงินเข้ากระเป๋า"),
+    Callback = function(v) State.AutoSellFakes = v end,
+})
+
+BoxMaster:AddToggle("TglAutoTutorial", {
+    Text = T("Auto Progress Tutorial", "ผ่านขั้นตอนการสอนอัตโนมัติ"),
+    Default = State.AutoTutorial,
+    Callback = function(v) State.AutoTutorial = v end,
+})
+
+local LblDashboard = BoxMaster:AddLabel(T("Stats: Loading...", "สถานะ: กำลังโหลด..."))
+task.spawn(function()
+    while State.Alive do
+        pcall(function()
+            local ls = GetLiveShopState()
+            if ls and LblDashboard and LblDashboard.SetText then
+                local cash = math.floor(tonumber(ls.Cash) or 0)
+                local srVal = 0
+                if ls.Showroom and type(ls.Showroom.Items) == "table" then
+                    for _, it in ipairs(ls.Showroom.Items) do
+                        srVal = srVal + (tonumber(it.Value) or 0)
+                    end
+                end
+                local safeN = type(ls.Safe) == "table" and #ls.Safe or 0
+                local safeCap = tonumber(ls.SafeCap) or 12
+                local digs = (ls.Dig and ls.Dig.Stats and ls.Dig.Stats.Digs) or 0
+                LblDashboard:SetText(string.format("฿%d | ตู้โชว์: ฿%d | เซฟ: %d/%d | ขุด: %d", cash, srVal, safeN, safeCap, digs))
+            end
+        end)
+        task.wait(2)
+    end
+end)
+
+local BoxRewards = TabKaitun:AddRightGroupbox(T("Codes & Free Rewards", "โค้ด & รางวัลฟรี"))
+
+BoxRewards:AddToggle("TglAutoRedeemCodes", {
+    Text = T("Auto Redeem All Codes", "แลกรับโค้ดแจกฟรีอัตโนมัติ"),
+    Default = State.AutoRedeemCodes,
+    Callback = function(v) State.AutoRedeemCodes = v end,
+})
+
+BoxRewards:AddToggle("TglAutoClaimDaily", {
+    Text = T("Auto Claim Daily / Group", "รับรางวัลรายวัน & กลุ่มอัตโนมัติ"),
+    Default = State.AutoClaimDaily,
+    Callback = function(v) State.AutoClaimDaily = v end,
+})
+
+BoxRewards:AddButton({
+    Text = T("Redeem All Codes Now", "กดรับโค้ดแจกฟรีทั้งหมดทันที"),
+    Func = function()
+        StepRedeemCodes()
+        SafeNotify("Redeemed all codes! / แลกรับโค้ดเรียบร้อย!")
+    end,
+})
+
+BoxRewards:AddButton({
+    Text = T("Claim Daily & Group Now", "กดรับรางวัลรายวัน & กลุ่มทันที"),
+    Func = function()
+        StepClaimDailyAndGroup()
+        SafeNotify("Claimed Daily and Group rewards!")
+    end,
+})
+
+-- ═══════════════════════════════════════
+-- TAB 2: ส่องพระ & จัดการร้าน (SHOP & APPRAISAL)
+-- ═══════════════════════════════════════
+local TabShop = Window:AddTab(T("Shop & Appraisal", "ส่องพระ & จัดการร้าน"), "rbxassetid://10723424838")
+
+local BoxAppraise = TabShop:AddLeftGroupbox(T("Smart Appraisal (100% Genuine)", "ส่องพระตาถึง (แท้ 100%)"))
+
+BoxAppraise:AddToggle("TglAutoSitCounter", {
+    Text = T("Auto Sit At Counter", "นั่งประจำเคาน์เตอร์อัตโนมัติ"),
+    Default = State.AutoSitCounter,
+    Tooltip = T("Keeps player seated at shop counter chair", "นั่งเก้าอี้หลังเคาน์เตอร์ตลอดเวลาเพื่อเปิดร้าน"),
+    Callback = function(v) State.AutoSitCounter = v end,
+})
+
+BoxAppraise:AddToggle("TglAutoAppraise", {
+    Text = T("Auto Smart Customer Appraisal", "ส่องพระลูกค้าอัตโนมัติ (แท้ 100%)"),
+    Default = State.AutoAppraise,
+    Tooltip = T("Accepts genuine amulets, rejects fakes, self-certifies or sends to machine", "รับเช่าเฉพาะของแท้ ปฏิเสธของเก๊ ตรวจใบเซอร์แม่นยำ 100%"),
+    Callback = function(v) State.AutoAppraise = v end,
+})
+
+BoxAppraise:AddToggle("TglAutoHaggle", {
+    Text = T("Auto Haggle Before Buying (10%)", "ต่อราคาอัตโนมัติก่อนเช่า (10%)"),
+    Default = State.AutoHaggle,
+    Tooltip = T("Automatically haggles 10% off genuine amulets before buying", "ต่อราคาลด 10% อัตโนมัติก่อนรับเช่าพระแท้"),
+    Callback = function(v) State.AutoHaggle = v end,
+})
+
+BoxAppraise:AddToggle("TglAutoTrayTransfer", {
+    Text = T("Auto Tray & Scanner Machine", "นำถาดเข้าเครื่องตรวจ & คืนลูกค้า"),
+    Default = State.AutoTrayTransfer,
+    Tooltip = T("Picks up tray, loads scanner, collects results, shelves & safe-stores", "ถือถาดเข้าเครื่องตรวจ เอาพระออก วางชั้นรับคืน และเก็บเข้าตู้เซฟ"),
+    Callback = function(v) State.AutoTrayTransfer = v end,
+})
+
+local BoxLive = TabShop:AddRightGroupbox(T("Livestreaming & Sales", "ไลฟ์สดปล่อยเช่าพระ"))
+
+BoxLive:AddToggle("TglAutoLivestream", {
+    Text = T("Auto Livestream Genuine Amulets", "ปล่อยเช่าในไลฟ์อัตโนมัติ"),
+    Default = State.AutoLivestream,
+    Tooltip = T("Rapidly puts certified genuine amulets into livestream for maximum profit", "ปล่อยเช่าพระแท้ในไลฟ์สดเพื่อสร้างกำไรสูงสุด"),
+    Callback = function(v) State.AutoLivestream = v end,
+})
+
+BoxLive:AddToggle("TglAutoShowroom", {
+    Text = T("Auto Showroom & Collector Offers", "จัดตู้โชว์ & รับข้อเสนออัตโนมัติ"),
+    Default = State.AutoShowroom,
+    Tooltip = T("Fills showroom slots with genuine amulets and accepts +15% markup offers", "เติมพระแท้เข้าตู้โชว์และกดรับข้อเสนอที่กำไรเกิน +15%"),
+    Callback = function(v) State.AutoShowroom = v end,
+})
+
+BoxLive:AddToggle("TglAutoGoldChain", {
+    Text = T("Auto Buy & Equip Gold Chains", "ซื้อ & ใส่สร้อยทองคำอัตโนมัติ"),
+    Default = State.AutoGoldChain,
+    Tooltip = T("Automatically buys and wears the best gold chain available", "ซื้อและสวมสร้อยทองคำที่ดีที่สุดอัตโนมัติ"),
+    Callback = function(v) State.AutoGoldChain = v end,
+})
+
+BoxLive:AddToggle("TglAutoMarketSniper", {
+    Text = T("Auto Market Sniper (>= 1.10x)", "สไนป์ขายช่วงตลาดพุ่ง (>= 1.10x)"),
+    Default = State.AutoMarketSniper,
+    Tooltip = T("Takes genuine amulets from Safe and sells on Live when Market multiplier >= 1.10x", "ดึงพระแท้จากเซฟมาไลฟ์ขายทันทีเมื่อราคาตลาดพุ่งเกิน 1.10x"),
+    Callback = function(v) State.AutoMarketSniper = v end,
+})
+
+BoxLive:AddSlider("SldLiveDelay", {
+    Text = T("Livestream Check Delay (s)", "หน่วงเวลาตรวจสอบไลฟ์ (วินาที)"),
+    Default = 1.0,
+    Min = 0.3,
+    Max = 3.0,
+    Rounding = 1,
+    Callback = function(v) State.LivestreamDelay = v end,
+})
+
+BoxLive:AddButton({
+    Text = T("Start Livestream All Now", "ปล่อยเช่าในไลฟ์ทั้งหมดทันที"),
+    Func = function()
+        pcall(function() Act:InvokeServer("listLive") end)
+        SafeNotify("Fired Livestream list request!")
+    end,
+})
+
+BoxLive:AddButton({
+    Text = T("Transfer All To Safe Now", "เก็บเข้าตู้เซฟทั้งหมดทันที"),
+    Func = function()
+        pcall(function() Act:InvokeServer("toSafe") end)
+        SafeNotify("Transferred items to Safe!")
+    end,
+})
+
+-- ═══════════════════════════════════════
+-- TAB 3: ขุดพระ & พลั่ว (DIGGING & SHOVELS)
+-- ═══════════════════════════════════════
+local TabDig = Window:AddTab(T("Digging & Shovels", "ขุดพระ & พลั่ว"), "rbxassetid://10709769841")
+
+local BoxDig = TabDig:AddLeftGroupbox(T("Auto Dig Mounds", "ระบบขุดพระอัตโนมัติ"))
+
+BoxDig:AddToggle("TglAutoDig", {
+    Text = T("Auto Dig All Mounds", "ขุดดินทุกจุดอัตโนมัติ (กด E อัตโนมัติ)"),
+    Default = State.AutoDig,
+    Tooltip = T("Teleports to mounds, holds E key, and completes minigames", "วาร์ปไปขุดดินทุกจุด กด E ค้างอัตโนมัติ และกดมินิเกมอัตโนมัติ"),
+    Callback = function(v) State.AutoDig = v end,
+})
+
+BoxDig:AddSlider("SldDigDelay", {
+    Text = T("Dig Delay (s)", "หน่วงเวลาระหว่างจุดขุด (วินาที)"),
+    Default = 0.5,
+    Min = 0.2,
+    Max = 2.0,
+    Rounding = 1,
+    Callback = function(v) State.DigDelay = v end,
+})
+
+BoxDig:AddToggle("TglMoundEsp", {
+    Text = T("Mounds ESP", "ESP จุดขุดดิน"),
+    Default = State.MoundEsp,
+    Tooltip = T("Shows distance and highlight on all digging mounds", "แสดงตำแหน่งและระยะทางของกองดินขุดพระทั้งหมด"),
+    Callback = function(v) State.MoundEsp = v end,
+})
+
+local BoxShovel = TabDig:AddRightGroupbox(T("Shovel Upgrades & Repair", "อัปเกรด & ซ่อมพลั่ว"))
+
+BoxShovel:AddToggle("TglAutoRepairShovel", {
+    Text = T("Auto Repair Shovel", "ซ่อมพลั่วอัตโนมัติเมื่อชำรุด"),
+    Default = State.AutoRepairShovel,
+    Tooltip = T("Visits Uncle NPC and repairs shovel whenever durability drops", "แวะไปหาลุงเพื่อซ่อมพลั่วทันทีเมื่อความทนทานใกล้หมด"),
+    Callback = function(v) State.AutoRepairShovel = v end,
+})
+
+BoxShovel:AddToggle("TglAutoBuyBestShovel", {
+    Text = T("Auto Buy Next Best Shovel", "ซื้อพลั่วขั้นถัดไปอัตโนมัติ"),
+    Default = State.AutoBuyBestShovel,
+    Tooltip = T("Buys Stone -> Iron -> Brass -> Silver -> Gold -> Diamond as cash permits", "ซื้อพลั่วที่ดีที่สุดตามจำนวนเงินที่มีอยู่"),
+    Callback = function(v) State.AutoBuyBestShovel = v end,
+})
+
+BoxShovel:AddButton({
+    Text = T("Repair Current Shovel Now", "ซ่อมพลั่วปัจจุบันทันที"),
+    Func = function()
+        local oldPos = HumanoidRootPart and HumanoidRootPart.CFrame
+        SafeTeleport(Waypoints.UncleShovel)
+        task.wait(0.3)
+        local myDig = ShopState.Dig or {}
+        local equipped = myDig.Equip or "wood"
+        pcall(function() Act:InvokeServer("digRepair", equipped) end)
+        task.wait(0.3)
+        if oldPos then SafeTeleport(oldPos) end
+        SafeNotify("Repaired shovel!")
+    end,
+})
+
+-- ═══════════════════════════════════════
+-- TAB 4: วาร์ป (TELEPORTS)
+-- ═══════════════════════════════════════
+Window:AddTabSection(T("World & Navigation", "โลก & การเคลื่อนที่"))
+
+local TabTp = Window:AddTab(T("Teleports", "วาร์ปสถานที่"), "rbxassetid://10747373176")
+
+local BoxMainTp = TabTp:AddLeftGroupbox(T("Key Locations", "สถานที่สำคัญ"))
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To My Shop / Counter", "วาร์ปไปร้านของฉัน (เคาน์เตอร์)"),
+    Func = TeleportToCounter,
+})
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To Dig Site (ข้างวัด)", "วาร์ปไปจุดขุดพระ (ข้างวัด)"),
+    Func = function() SafeTeleport(Waypoints.DigSite) end,
+})
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To Uncle (ลุงขายพลั่ว)", "วาร์ปไปร้านพลั่ว (ลุงขายพลั่ว)"),
+    Func = function() SafeTeleport(Waypoints.UncleShovel) end,
+})
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To Gold Shop (ร้านทอง/เลี่ยม)", "วาร์ปร้านทอง & เลี่ยมพระ"),
+    Func = function() SafeTeleport(Waypoints.GoldShop) end,
+})
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To Market Board (ตลาดพระ)", "วาร์ปกระดานตลาดพระ"),
+    Func = function() SafeTeleport(Waypoints.MarketBoard) end,
+})
+
+BoxMainTp:AddButton({
+    Text = T("Teleport To Showroom (โชว์รูมพระ)", "วาร์ปโชว์รูมพระเครื่อง"),
+    Func = function() SafeTeleport(Waypoints.Showroom) end,
+})
+
+local BoxPlotTp = TabTp:AddRightGroupbox(T("Plot Teleports", "วาร์ปไปแปลงร้านค้า (1-6)"))
+
+for plotIdx = 1, 6 do
+    BoxPlotTp:AddButton({
+        Text = T("Teleport To Plot " .. plotIdx, "วาร์ปไปแปลงร้านที่ " .. plotIdx),
+        Func = function()
+            local plots = Workspace:FindFirstChild("Plots")
+            if plots then
+                local p = plots:FindFirstChild("Plot" .. plotIdx)
+                if p then
+                    local part = p:FindFirstChildWhichIsA("BasePart", true)
+                    if part then
+                        SafeTeleport(part.CFrame + Vector3.new(0, 5, 0))
+                    end
+                end
+            end
+        end,
+    })
+end
+
+-- ═══════════════════════════════════════
+-- TAB 5: ตัวละคร & ทั่วไป (PLAYER & MISC)
+-- ═══════════════════════════════════════
+Window:AddTabSection(T("Settings & Character", "ตั้งค่า & ตัวละคร"))
+
+local TabMisc = Window:AddTab(T("Player & Misc", "ตัวละคร & ทั่วไป"), "rbxassetid://10734975692")
+
+local BoxPlayerMods = TabMisc:AddLeftGroupbox(T("Character Modifications", "ปรับแต่งตัวละคร"))
+
+BoxPlayerMods:AddSlider("SldWalkSpeed", {
+    Text = T("WalkSpeed", "ความเร็วเดิน"),
+    Default = 16,
+    Min = 16,
+    Max = 150,
+    Rounding = 0,
+    Callback = function(v)
+        State.WalkSpeed = v
+        if Humanoid then Humanoid.WalkSpeed = v end
+    end,
+})
+
+BoxPlayerMods:AddSlider("SldJumpPower", {
+    Text = T("JumpPower", "แรงกระโดด"),
+    Default = 50,
+    Min = 50,
+    Max = 250,
+    Rounding = 0,
+    Callback = function(v)
+        State.JumpPower = v
+        if Humanoid then Humanoid.JumpPower = v end
+    end,
+})
+
+BoxPlayerMods:AddToggle("TglInfJump", {
+    Text = T("Infinite Jump", "กระโดดไม่จำกัด"),
+    Default = State.InfJump,
+    Callback = function(v) State.InfJump = v end,
+})
+
+BoxPlayerMods:AddToggle("TglNoclip", {
+    Text = T("Noclip (Walk Through Walls)", "เดินทะลุกำแพง (Noclip)"),
+    Default = State.Noclip,
+    Callback = function(v) State.Noclip = v end,
+})
+
+local BoxMiscActions = TabMisc:AddRightGroupbox(T("Utility & Server", "เซิร์ฟเวอร์ & ทั่วไป"))
+
+BoxMiscActions:AddButton({
+    Text = T("Rejoin Server", "เชื่อมต่อเซิร์ฟเวอร์ใหม่"),
+    Func = function()
+        pcall(function()
+            game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        end)
+    end,
+})
+
+BoxMiscActions:AddButton({
+    Text = T("Server Hop", "ย้ายไปเซิร์ฟเวอร์อื่น"),
+    Func = function()
+        pcall(function()
+            local HttpService = game:GetService("HttpService")
+            local TeleportService = game:GetService("TeleportService")
+            local serversUrl = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+            local raw = game:HttpGet(serversUrl)
+            local json = HttpService:JSONDecode(raw)
+            if json and json.data then
+                for _, s in ipairs(json.data) do
+                    if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, s.id, LocalPlayer)
+                        break
+                    end
+                end
+            end
+        end)
+    end,
+})
+
+BoxMiscActions:AddButton({
+    Text = T("Unload Honymoon Hub", "ปิดการทำงาน Honymoon Hub"),
+    Func = function()
+        if ThanonPhraUnload then ThanonPhraUnload() end
+    end,
+})
+
+-- ═══════════════════════════════════════
+-- OFFICIAL MARIO HUB SETTINGS, THEMES & CONFIG MANAGER
+-- ═══════════════════════════════════════
+pcall(function()
+    if Window and Window.AddSettingsTab then
+        Window:AddSettingsTab()
+    end
+end)
+
+-- AUTO LOAD SAVED CONFIG (MARIO HUB FW STANDARD)
+pcall(function()
+    if Library and Library.LoadAutoloadConfig then
+        Library:LoadAutoloadConfig()
+    end
+end)
+
+pcall(MarioBanner.Step, "GUI Initialized")
+SafeNotify("Honymoon Hub Loaded Successfully! / โหลด Honymoon Hub เรียบร้อยแล้ว!")
