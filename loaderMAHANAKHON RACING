@@ -1,0 +1,64 @@
+local RAW_URL = "https://raw.githubusercontent.com/honymoon-hub/main.lua/refs/heads/main/MAHANAKHON%20RACING"
+
+local ok, src = pcall(game.HttpGet, game, RAW_URL)
+assert(ok and type(src) == "string" and #src > 100, "โหลดสคริปต์ไม่สำเร็จ: " .. tostring(src))
+
+local chunk = loadstring(src)
+assert(type(chunk) == "function", "loadstring ล้มเหลว")
+
+-- ดึง executor global env
+local genv = (typeof(getgenv) == "function" and getgenv()) or _G
+
+-- สร้าง env สำหรับ chunk โดย inherit จาก executor env
+local env = setmetatable({}, {
+    __index = function(_, k)
+        -- ลำดับ: genv → _G → nil
+        local v = genv[k]
+        if v ~= nil then return v end
+        return _G[k]
+    end,
+    __newindex = function(t, k, v)
+        rawset(t, k, v)
+        -- sync กลับ genv ด้วยเพื่อให้ cross-chunk globals ทำงาน
+        genv[k] = v
+    end
+})
+
+-- inject executor APIs โดยตรงเพื่อให้เรียกได้เร็วกว่า __index
+local apis = {
+    "getconnections", "firesignal", "firebutton", "firetouchinterest",
+    "getupvalues", "setupvalue", "getupvalue", "isnetworkowner",
+    "gethui", "getloadedmodules", "getscripts", "getgc",
+    "readfile", "writefile", "isfile", "appendfile",
+    "makefolder", "isfolder", "listfiles", "delfolder", "delfile",
+    "request", "http_request", "setfenv", "getfenv",
+    "identifyexecutor", "getexecutorname", "debug",
+    "syn", "http", "fluxus",
+}
+for _, name in ipairs(apis) do
+    local v = genv[name]
+    if v == nil then v = _G[name] end
+    if v ~= nil then rawset(env, name, v) end
+end
+
+-- set env ก่อนรัน
+if typeof(setfenv) == "function" then
+    local ok2 = pcall(setfenv, chunk, env)
+    if not ok2 then
+        -- Delta fallback: ใช้ debug.setupvalue
+        local ok3 = pcall(function()
+            local i = 1
+            while true do
+                local name = debug.getupvalue(chunk, i)
+                if name == nil then break end
+                if name == "_ENV" then
+                    debug.setupvalue(chunk, i, env)
+                    break
+                end
+                i += 1
+            end
+        end)
+    end
+end
+
+chunk()
