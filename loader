@@ -16,6 +16,7 @@ local GAMES = {
     [1202096104] = "Driving Empire",
     [6739698191] = "Violence District",
     [10773324460] = "BuddhaAmuletRoad",
+    [10774598960] = "WingsFight",
 }
 
 local function Notify(text, detail)
