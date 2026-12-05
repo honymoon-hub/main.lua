@@ -244,7 +244,7 @@ xDTaraZ.Options = {
     CameraFovValue = 100,
     AntiAfk = false,
     FakeName = false,
-    FakeNameText = "MarioUser",
+    FakeNameText = "Honymoon Hub",
 }
 
 xDTaraZ.Util = {}
