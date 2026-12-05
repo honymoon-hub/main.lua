@@ -1,0 +1,293 @@
+-- Kraken Hub | Saimai Town
+-- ออโต้อีโม / เพิ่มโอกาสคริ / กันอีโม + ตั้งค่าคนที่ไม่อีโม  (ฟังก์ชันเก่าของ Saimai Town ถูกเอาออกหมดแล้ว)
+
+local url = "https://raw.githubusercontent.com/Snipez-Dev/Vantix/refs/heads/main/VantixUI6"
+local VantixUI = loadstring(game:HttpGet(url))()
+
+local Players = game:GetService("Players")
+local RS      = game:GetService("ReplicatedStorage")
+local LP      = Players.LocalPlayer
+
+if getgenv().__SaimaiCrit then pcall(getgenv().__SaimaiCrit.Unload) end
+local conns = {}
+local running = true
+
+-- ตัวแปรสถานะ 
+local Notify_Turn = true -- แจ้งเตือนเปิดตลอด (ไม่มีปุ่มปิดใน UI)
+local Auto_Emo, Perm_Cri, Anti_Emo, EmoDef = false, false, false, false
+local Emo_Distance = 15
+local FriendChecker = {}
+local toggles, dropdowns = {}, {}
+
+-- ───────── UI ─────────
+-- โปรไฟล์มุมซ้ายล่างของเมนู (ฝังไว้ในสคริปต์)
+local PROFILE_NAME   = ""          -- ว่าง = ใช้ชื่อในเกมของตัวเอง / ใส่ชื่ออื่นเพื่อเปลี่ยนที่โชว์
+local PROFILE_STATUS = "ออนไลน์"   -- แทนชื่อ executor (Potassium)
+local STATUS_COLOR   = Color3.fromRGB(80, 210, 120) -- สีเขียว
+local NAME_SHOW      = 2           -- โชว์ชื่อกี่ตัวอักษรแรก ที่เหลือเป็น *
+local function censor(n)
+	if #n <= NAME_SHOW then return n end
+	return n:sub(1, NAME_SHOW) .. string.rep("*", math.min(#n - NAME_SHOW, 4))
+end
+
+local function b64dec(s)
+	local f = (crypt and crypt.base64decode) or (crypt and crypt.base64 and crypt.base64.decode) or base64_decode or (base64 and base64.decode)
+	if f then local ok, r = pcall(f, s) if ok and r then return r end end
+	local A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local map = {} for i = 1, 64 do map[A:sub(i, i)] = i - 1 end
+	local out, bits, n = {}, 0, 0
+	for ch in s:gmatch("[%w%+/]") do
+		bits = bits * 64 + map[ch] n += 6
+		if n >= 8 then n -= 8 local v = math.floor(bits / 2 ^ n) out[#out+1] = string.char(v) bits = bits - v * 2 ^ n end
+	end
+	return table.concat(out)
+end
+local LOGO_ASSET
+pcall(function()
+	writefile("KrakenHubLogo.png", b64dec(LOGO_B64))
+	LOGO_ASSET = getcustomasset("KrakenHubLogo.png")
+end)
+
+local Window = VantixUI:CreateWindow({
+	Title = "Honymoon Hub", Theme = "Vantix",
+	AccentColor = Color3.fromRGB(255, 255, 255),
+	LogoID = LOGO_ASSET or 110034487018208, Size = {620, 420},
+})
+Window:CreateTag("Beta", Color3.fromRGB(240, 100, 100), nil, "flask-conical")
+
+local function notify(text, icon)
+	Window:Notify({ Title = "KrakenHub", Text = text, Icon = icon or "check", Duration = 1.5 })
+end
+
+-- ───────────── Main ─────────────
+local MainTab = Window:AddTab("Main", "sword")
+
+toggles.Auto_Emo = MainTab:AddToggle({
+	Title = "ออโต้อีโม", Subtitle = "ทำให้ตัวละคร ตีอัตโนมัติและอีโมเมื่อพันยา,เซ หรือชุบ",
+	Icon = "sword", Default = false,
+	Callback = function(v) Auto_Emo = v end,
+})
+MainTab:AddSlider({
+	Title = "ระยะอีโม", Icon = "ruler", Min = 5, Max = 25, Default = Emo_Distance,
+	Callback = function(v) Emo_Distance = v end,
+})
+MainTab:AddKeybind({
+	Title = "เปิดปิด ออโต้อีโม", Subtitle = "กดปุ่ม ปิดเปิด ออโต้อีโม", Icon = "keyboard",
+	Default = Enum.KeyCode.Z,
+	Callback = function()
+		toggles.Auto_Emo:Set(not Auto_Emo)
+		if Notify_Turn then notify(Auto_Emo and "เปิด ออโต้อีโม !!" or "ปิด ออโต้อีโม !!", "sword") end
+	end,
+})
+MainTab:AddSeparator()
+
+toggles.Perm_Cri = MainTab:AddToggle({
+	Title = "คริ", Subtitle = "ทำให้ไม้คริง่ายขึ้น", Icon = "crosshair", Default = false,
+	Callback = function(v) Perm_Cri = v end,
+})
+MainTab:AddKeybind({
+	Title = "เปิดปิด เพิ่มคริ", Subtitle = "กดปุ่ม ปิดเปิด เพิ่มคริ", Icon = "keyboard",
+	Default = Enum.KeyCode.X,
+	Callback = function()
+		toggles.Perm_Cri:Set(not Perm_Cri)
+		if Notify_Turn then notify(Perm_Cri and "เปิด เพิ่มคริ !!" or "ปิด เพิ่มคริ !!", "crosshair") end
+	end,
+})
+MainTab:AddSeparator()
+
+toggles.Anti_Emo = MainTab:AddToggle({
+	Title = "กันอีโมบางครั้ง", Subtitle = "กันตัวจากการโดนอีโม แต่ไม่ 100%", Icon = "shield", Default = false,
+	Callback = function(v) Anti_Emo = v end,
+})
+MainTab:AddKeybind({
+	Title = "เปิดปิด กันอีโม", Subtitle = "กดปุ่ม ปิดเปิด กันอีโม", Icon = "keyboard",
+	Default = Enum.KeyCode.C,
+	Callback = function()
+		toggles.Anti_Emo:Set(not Anti_Emo)
+		if Notify_Turn then notify(Anti_Emo and "เปิด กันอีโม !!" or "ปิด กันอีโม !!", "shield") end
+	end,
+})
+
+-- ───────────── Emo Settings ─────────────
+local EmoTab = Window:AddTab("อีโม", "shield")
+
+local function playerNames()
+	local t = {}
+	for _, p in pairs(Players:GetChildren()) do
+		if p.Name ~= LP.Name then table.insert(t, p.Name) end
+	end
+	return t
+end
+
+dropdowns.FriendChecker = EmoTab:AddMultiDropdown({
+	Title = "เลือกคนที่จะไม่อีโม", Subtitle = "เลือกผู้เล่นหรือเพื่อนที่จะไม่อีโม", Icon = "users",
+	Options = playerNames(), Default = {},
+	Callback = function(v) FriendChecker = v end,
+})
+EmoTab:AddButton({
+	Title = "Refresh Player Dropdown", Icon = "refresh-cw", Text = "รีเฟรช",
+	Callback = function() dropdowns.FriendChecker:Refresh(playerNames()) end,
+})
+toggles.EmoDef = EmoTab:AddToggle({
+	Title = "ไม่อีโมเพื่อน", Subtitle = "ไม่อีโมเพื่อนที่เลือก", Icon = "circle-check-big", Default = false,
+	Callback = function(v) EmoDef = v end,
+})
+
+local SetTab = Window:AddTab("ตั้งค่า", "settings")
+SetTab:AddToggleKey({ Title = "ปุ่มซ่อน/แสดงเมนู", Icon = "keyboard" })
+SetTab:AddButton({
+	Title = "ปิดสคริปต์", Icon = "log-out", Text = "ปิด",
+	Callback = function() getgenv().__SaimaiCrit.Unload() end,
+})
+
+-- ใส่โลโก้ไว้ซ้ายบน ข้างหน้าชื่อ Kraken Hub (LogoID ของไลบรารีใช้กับไฟล์ในเครื่องไม่ได้ เลยวางรูปเอง)
+task.spawn(function()
+	local gui = Window.Gui
+	if not (gui and LOGO_ASSET) then return end
+	local ICON = 28
+	for _ = 1, 60 do
+		for _, d in ipairs(gui:GetDescendants()) do
+			if d:IsA("TextLabel") and d.Text == "Kraken Hub" and d.Visible and d.AbsoluteSize.X > 0
+				and d.TextTransparency < 0.9 and not d:GetAttribute("KrakenLogo") and d.AbsolutePosition.Y < gui.AbsoluteSize.Y * 0.2 + 120 then
+				d:SetAttribute("KrakenLogo", true)
+				local p = d.Position
+				local img = Instance.new("ImageLabel")
+				img.Name = "KrakenLogo"
+				img.BackgroundTransparency = 1
+				img.Image = LOGO_ASSET
+				img.ScaleType = Enum.ScaleType.Fit
+				img.Size = UDim2.fromOffset(ICON, ICON)
+				img.AnchorPoint = Vector2.new(0, 0.5) -- กึ่งกลางแนวตั้งของแถบชื่อ (สูง 38)
+				img.Position = UDim2.new(p.X.Scale, p.X.Offset - 2, 0.5, 0)
+				img.ZIndex = d.ZIndex + 1
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, 6)
+				corner.Parent = img
+				img.Parent = d.Parent
+				d.Position = UDim2.new(p.X.Scale, p.X.Offset + ICON + 6, p.Y.Scale, p.Y.Offset)
+			end
+		end
+		task.wait(0.25)
+	end
+end)
+
+task.spawn(function()
+	local gui = Window.Gui
+	if not gui then return end
+	local exec = "Unknown"
+	pcall(function() exec = (identifyexecutor and identifyexecutor()) or (getexecutorname and getexecutorname()) or exec end)
+	for _ = 1, 40 do -- ไลบรารีใส่ชื่อ executor ทีหลังตอนโหลดรูป รอจนขึ้นแล้วค่อยทับ
+		for _, d in ipairs(gui:GetDescendants()) do
+			if d:IsA("TextLabel") then
+				if d.Text == exec then
+					d.Text = PROFILE_STATUS
+					d.TextColor3 = STATUS_COLOR
+				elseif d.Text == LP.DisplayName or d.Text == LP.Name then
+					d.Text = PROFILE_NAME ~= "" and PROFILE_NAME or censor(d.Text)
+				end
+			end
+		end
+		task.wait(0.25)
+	end
+end)
+
+-- ───────────── Loop 1 : เพิ่มคริ (ทุก task.wait()) ─────────────
+task.spawn(function()
+	while running and task.wait() do
+		pcall(function()
+			if Perm_Cri and LP.Character:GetAttribute("SaimaiAttacking") then
+				local player = nil
+				for _, p in pairs(Players:GetChildren()) do
+					if p.Name ~= LP.Name
+					   and p.Character:FindFirstChild("HumanoidRootPart")
+					   and p.Character:GetAttribute("SaimaiRagdoll") == false
+					   and (p.Character.HumanoidRootPart.Position - LP.Character.HumanoidRootPart.Position).Magnitude < 10 then
+						player = p.Name
+					end
+				end
+				if player ~= nil then
+					task.wait()
+					RS.CombatRemote:FireServer("batHeadCrit", { target = workspace[player] })
+					task.wait(0.2)
+				end
+			end
+		end)
+	end
+end)
+
+-- ───────────── Loop 2 : ออโต้อีโม (ทุก 0.2s) ─────────────
+task.spawn(function()
+	while running and task.wait(0.2) do
+		pcall(function()
+			if Auto_Emo and LP.Character:FindFirstChild("SaimaiKnife") then
+				local emonow, player = false, nil
+				for _, p in pairs(Players:GetChildren()) do
+					local c = p.Character
+					if p.Name ~= LP.Name
+					   and c:FindFirstChild("HumanoidRootPart")
+					   and c.Humanoid.Health > 0
+					   and (c.HumanoidRootPart.Position - LP.Character.HumanoidRootPart.Position).Magnitude < tonumber(Emo_Distance)
+					   and c:GetAttribute("SaimaiRagdoll") == false
+					   and (c:GetAttribute("SaimaiReviving") == true
+					        or c:GetAttribute("SaimaiHealing") == true
+					        or c:GetAttribute("SaimaiAiming") == false) then
+						player = p.Name
+						emonow = true
+					end
+				end
+
+				-- ทีมเดียวกัน / safe zone / เพื่อนที่เลือกไว้ -> ยกเลิก
+				if Players[player]:GetAttribute("Saimai5v5Team") == LP:GetAttribute("Saimai5v5Team") then return end
+				if Players[player].Character:GetAttribute("Saimai5v5Safe") then return end
+				if EmoDef then
+					for _, v in pairs(FriendChecker) do
+						if v == player then return end
+					end
+				end
+
+				if emonow then
+					local R = RS.CombatRemote
+					R:FireServer("autoEmoHold", { target = workspace[player], active = true })
+					R:FireServer("attack", {
+						boostSpin = false,
+						camLook   = Vector3.new(0.35658454895019531, -0.0, 0.67877650260925293),
+						moveState = "still",
+						target    = workspace[player],
+						shiftHeld = false,
+						stealth   = false,
+						spinDir   = "",
+					})
+					R:FireServer("meleeContact", { target = workspace[player] })
+				end
+			end
+		end)
+	end
+end)
+
+-- ───────────── Loop 3 : กันอีโม (ทุก 0.1s) ─────────────
+task.spawn(function()
+	while running and task.wait(0.1) do
+		pcall(function()
+			if Anti_Emo then
+				RS.CombatRemote:FireServer("stance", {
+					moving   = true,
+					stealth  = false,
+					aiming   = true,
+					locoMode = "strafeBwd",
+				})
+			end
+		end)
+	end
+end)
+
+getgenv().__SaimaiCrit = {
+	Unload = function()
+		running = false
+		Auto_Emo, Perm_Cri, Anti_Emo = false, false, false
+		for _, c in ipairs(conns) do c:Disconnect() end
+		pcall(function() Window:Destroy() end)
+		getgenv().__SaimaiCrit = nil
+	end,
+}
+
+Window:Notify({ Title = "Kraken Hub", Text = "โหลดระบบ KrakenHub แล้ว", Icon = "check", Duration = 3 })
