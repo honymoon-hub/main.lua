@@ -1,0 +1,1969 @@
+--[[
+    Honymoon Hub | Voxel Front (สงครามว็อกเซล)
+    UI Framework: VantixUI v6
+    v2.3 Stealth Anti-Ban Revision:
+    - Stealth Silent Aim: Organic 70% Body / 30% Head distribution + micro-jitter
+    - Server-Safe: Spread cone untouched (never 0), natural gun recoil preserved
+    - Removed Risky Features: Stripped Movement tab (Speed/Fly/Noclip) & Recoil/Spread zeroing
+    - Pure Silver Theme with quick toggle hotkey (RightControl / Insert)
+    - Head-to-Feet ESP with Dead Entity & Distance Culling
+]]
+
+-- Clear all orphan drawing cache from previous sessions
+if type(cleardrawcache) == "function" then
+    pcall(cleardrawcache)
+end
+
+-- Cleanup previous running instances
+if getgenv()._KRAKEN_CLEANUP then
+    pcall(getgenv()._KRAKEN_CLEANUP)
+end
+
+local url = "https://raw.githubusercontent.com/Snipez-Dev/Vantix/refs/heads/main/VantixUI6"
+local VantixUI = loadstring(game:HttpGet(url))()
+
+-- Custom Pure Silver / Metallic Chrome Theme
+if VantixUI and VantixUI.Themes then
+    VantixUI.Themes.Silver = {
+        black    = Color3.fromRGB(10,  12,  15 ),
+        bg       = Color3.fromRGB(22,  24,  30 ),
+        surface  = Color3.fromRGB(32,  35,  44 ),
+        raised   = Color3.fromRGB(46,  50,  62 ),
+        border   = Color3.fromRGB(110, 118, 135),
+        borderHi = Color3.fromRGB(175, 185, 205),
+        muted    = Color3.fromRGB(135, 142, 160),
+        sub      = Color3.fromRGB(180, 188, 205),
+        text     = Color3.fromRGB(245, 248, 255),
+        white    = Color3.fromRGB(225, 230, 245), -- Platinum Silver Accent
+        logoTop  = Color3.fromRGB(250, 252, 255),
+        logoMid  = Color3.fromRGB(195, 202, 218),
+        logoBot  = Color3.fromRGB(130, 138, 155),
+    }
+end
+
+local Players           = game:GetService("Players")
+local RunService        = game:GetService("RunService")
+local UserInputService  = game:GetService("UserInputService")
+local Workspace         = game:GetService("Workspace")
+local Lighting          = game:GetService("Lighting")
+local TeleportService   = game:GetService("TeleportService")
+local VirtualUser       = game:GetService("VirtualUser")
+local HttpService       = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LP     = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local GuiService = game:GetService("GuiService")
+local CoreGui    = (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or nil
+
+-- Device & Delta Executor Detection
+local isMobile = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+    or (UserInputService.TouchEnabled and UserInputService.AccelerometerEnabled)
+local isDelta = (type(identifyexecutor) == "function" and string.find(string.lower(identifyexecutor()), "delta")) or false
+
+-- Global execution session identifier
+local scriptId = "Kraken_VoxelFront_" .. HttpService:GenerateGUID(false)
+getgenv()._CURRENT_KRAKEN = scriptId
+
+-- Per-frame connections owned by this run (disconnected by cleanupAll)
+local Conns = {}
+local function trackConn(c)
+    Conns[#Conns + 1] = c
+    return c
+end
+
+-- Purge per-frame loops & listeners left behind by earlier executes (stops multi-instance lag)
+pcall(function()
+    if type(getconnections) ~= "function" then return end
+    local canCheckExec = (type(isexecutorclosure) == "function")
+    for _, c in ipairs(getconnections(RunService.RenderStepped)) do
+        pcall(function()
+            local okF, f = pcall(function() return c.Function end)
+            if okF and type(f) == "function" then
+                local isExec = true
+                if canCheckExec then
+                    local okE, res = pcall(isexecutorclosure, f)
+                    isExec = (okE and res)
+                end
+                if isExec then
+                    local okN, n = pcall(debug.info, f, "n")
+                    local kill = (okN and (n == "updateESP" or n == "updateBestTarget"))
+                    if not kill then
+                        local okU, ups = pcall(debug.getupvalues, f)
+                        if okU and type(ups) == "table" then
+                            for _, v in pairs(ups) do
+                                if type(v) == "string" and string.find(v, "Kraken_VoxelFront_") then
+                                    kill = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if kill then
+                        c:Disconnect()
+                    end
+                end
+            end
+        end)
+    end
+    for _, c in ipairs(getconnections(UserInputService.InputBegan)) do
+        pcall(function()
+            local okF, f = pcall(function() return c.Function end)
+            if okF and type(f) == "function" then
+                local isExec = true
+                if canCheckExec then
+                    local okE, res = pcall(isexecutorclosure, f)
+                    isExec = (okE and res)
+                end
+                if isExec then
+                    local okU, ups = pcall(debug.getupvalues, f)
+                    if okU and type(ups) == "table" then
+                        for _, v in pairs(ups) do
+                            if type(v) == "table" and v.Toggle and v.AddTab then
+                                c:Disconnect()
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+----------------------------------------------------------------------
+-- Configuration & Flags State
+----------------------------------------------------------------------
+local Flags = {
+    -- Combat / Stealth Silent Aim
+    SilentAim      = true,
+    HitMode        = "เนียน (ลำตัว 70% / หัว 30%)",
+    AimPriority    = "ใกล้เป้าเล็งสุด (Closest to Crosshair)",
+    TargetFilter   = {"ผู้เล่น (Players)", "บอท (Bots)"},
+    VisibleCheck   = false,
+    HitChance      = 100,
+    ShowFov        = true,
+    FovRadius      = 300,
+    FovColor       = Color3.fromRGB(255, 255, 255),
+    ShowTargetDot  = false,
+
+    -- Visuals / ESP
+    ESPEnabled     = true,
+    ESPElements    = {"กรอบ (Boxes)", "ชื่อ (Names)", "หลอดเลือด (Health)", "ระยะทาง (Distance)", "ไฮไลท์ตัวละคร (Chams)"},
+    MaxDistance    = 10000,
+    EnemyColor     = Color3.fromRGB(255, 60, 60),
+    BotColor       = Color3.fromRGB(255, 170, 40),
+    ShowNamesPast180 = true,
+    ChamsEnabled   = true,
+    ChamsTransparency = 0.5,
+
+    -- World / Lighting
+    Fullbright      = false,
+    RemoveFog       = false,
+
+    -- Misc / Delta Mobile
+    AntiAfk         = true,
+    MaskName        = true,
+    ConfigName      = "Voxel_Default",
+}
+
+----------------------------------------------------------------------
+-- Universal Real-time Health Engine & Damage Tracker (Fix ESP HP Bug)
+----------------------------------------------------------------------
+local TrackedEntityHealth = {} -- [Model] = { cur = number, max = number, lastUpdate = number }
+
+local function getEntityHealth(model, hum)
+    if not model then return 100, 100, 1 end
+
+    -- 0. Fast path: Voxel Wars replicates real damage through Humanoid.Health
+    if hum and hum.MaxHealth and hum.MaxHealth > 0 then
+        local c = math.clamp(hum.Health, 0, hum.MaxHealth)
+        return c, hum.MaxHealth, c / hum.MaxHealth
+    end
+
+    local curHp = nil
+    local maxHp = nil
+
+    -- 1. Check Attributes on Model (Voxel Front standard for Bots & Players)
+    for _, attr in ipairs({"Health", "HP", "Hp", "hp", "CurrentHealth", "health", "HealthValue", "current_hp"}) do
+        local v = model:GetAttribute(attr)
+        if typeof(v) == "number" then
+            curHp = v
+            break
+        end
+    end
+
+    for _, attr in ipairs({"MaxHealth", "MaxHP", "MaxHp", "maxHealth", "maxHp", "MaxHealthValue"}) do
+        local v = model:GetAttribute(attr)
+        if typeof(v) == "number" and v > 0 then
+            maxHp = v
+            break
+        end
+    end
+
+    -- 2. Check Attributes on Humanoid
+    if hum then
+        if curHp == nil then
+            for _, attr in ipairs({"Health", "HP", "Hp", "hp", "CurrentHealth", "health"}) do
+                local v = hum:GetAttribute(attr)
+                if typeof(v) == "number" then
+                    curHp = v
+                    break
+                end
+            end
+        end
+        if maxHp == nil then
+            for _, attr in ipairs({"MaxHealth", "MaxHP", "MaxHp", "maxHealth", "maxHp"}) do
+                local v = hum:GetAttribute(attr)
+                if typeof(v) == "number" and v > 0 then
+                    maxHp = v
+                    break
+                end
+            end
+        end
+    end
+
+    -- 3. Check Child ValueBase Objects inside Model or Humanoid
+    if curHp == nil then
+        for _, name in ipairs({"Health", "HP", "Hp", "CurrentHealth", "HealthValue"}) do
+            local valObj = model:FindFirstChild(name)
+            if valObj and (valObj:IsA("NumberValue") or valObj:IsA("IntValue") or valObj:IsA("DoubleConstrainedValue")) then
+                curHp = tonumber(valObj.Value)
+                if valObj:IsA("DoubleConstrainedValue") and maxHp == nil then
+                    maxHp = tonumber(valObj.MaxValue)
+                end
+                break
+            end
+        end
+    end
+
+    if maxHp == nil then
+        for _, name in ipairs({"MaxHealth", "MaxHP", "MaxHp", "MaxHealthValue"}) do
+            local valObj = model:FindFirstChild(name)
+            if valObj and (valObj:IsA("NumberValue") or valObj:IsA("IntValue")) then
+                maxHp = tonumber(valObj.Value)
+                break
+            end
+        end
+    end
+
+    -- 4. Check Overhead BillboardGui on Head
+    if curHp == nil then
+        local head = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
+        if head then
+            for _, bbg in ipairs(head:GetChildren()) do
+                if bbg:IsA("BillboardGui") then
+                    for _, desc in ipairs(bbg:GetDescendants()) do
+                        if desc:IsA("TextLabel") and (string.find(desc.Name:lower(), "health") or string.find(desc.Name:lower(), "hp")) then
+                            local c, m = string.match(desc.Text, "(%d+%.?%d*)%s*/%s*(%d+%.?%d*)")
+                            if c and m then
+                                curHp = tonumber(c)
+                                maxHp = tonumber(m)
+                                break
+                            end
+                        elseif desc:IsA("Frame") and (string.find(desc.Name:lower(), "bar") or string.find(desc.Name:lower(), "fill") or string.find(desc.Name:lower(), "health")) then
+                            if desc.Size.X.Scale > 0 and desc.Size.X.Scale <= 1 then
+                                curHp = desc.Size.X.Scale * 100
+                                maxHp = 100
+                                break
+                            end
+                        end
+                    end
+                end
+                if curHp ~= nil then break end
+            end
+        end
+    end
+
+    -- 5. Humanoid properties fallback
+    if hum then
+        if curHp == nil then
+            curHp = hum.Health
+        end
+        if maxHp == nil and hum.MaxHealth and hum.MaxHealth > 0 then
+            maxHp = hum.MaxHealth
+        end
+    end
+
+    -- 6. Tracked fallback: only when no authoritative source exists, and only while fresh
+    local tracked = TrackedEntityHealth[model]
+    if tracked then
+        if tick() - (tracked.lastUpdate or 0) > 3 then
+            TrackedEntityHealth[model] = nil
+        elseif curHp == nil then
+            curHp = tracked.cur
+            if maxHp == nil and tracked.max then
+                maxHp = tracked.max
+            end
+        end
+    end
+
+    curHp = curHp or 100
+    maxHp = (maxHp and maxHp > 0) and maxHp or 100
+
+    curHp = math.clamp(curHp, 0, maxHp)
+    local percent = (maxHp > 0) and (curHp / maxHp) or 1
+
+    return curHp, maxHp, percent
+end
+
+local function isEntityAlive(model, hum)
+    if not model or not model.Parent then return false end
+    if hum and hum:GetState() == Enum.HumanoidStateType.Dead then return false end
+    if model:GetAttribute("Dead") == true or model:GetAttribute("IsDead") == true then return false end
+    -- Voxel Wars bots: server only replicates the "Alive" flag (Humanoid.Health stays 100)
+    if model:GetAttribute("Alive") == false then return false end
+
+    local curHp, _, _ = getEntityHealth(model, hum)
+    if curHp <= 0 then return false end
+    if hum and hum.Health <= 0 and curHp <= 0 then return false end
+
+    return true
+end
+
+-- Weapon damage table for instant zero-latency visual hit registration
+local WEAPON_DAMAGE = {
+    FireSniper     = 100,
+    FireDMR        = 48,
+    FireHandCannon = 50,
+    FireRifle      = 28,
+    FireLMG        = 25,
+    FireSMG        = 20,
+    FirePistol     = 22,
+    FireShotgun    = 38,
+}
+
+local function registerShotHit(targetModel, remoteName)
+    -- Intentionally no-op: predicting damage on fire made ESP HP drop even on misses.
+    -- ESP now reads the real server-replicated health only.
+end
+
+----------------------------------------------------------------------
+-- Battlefield Status (Lobby vs Match Verification)
+----------------------------------------------------------------------
+local function isInBattlefield()
+    local myTeam = LP.Team and LP.Team.Name
+    if not myTeam or myTeam == "" or myTeam == "NoTeam" or myTeam == "Lobby" then
+        return false
+    end
+
+    local char = LP.Character
+    if not char then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or not isEntityAlive(char, hum) then return false end
+
+    return true
+end
+
+-- Checks opposing live players (works immediately from lobby or in-match)
+local function isEnemyPlayer(p)
+    if not p or p == LP then return false end
+
+    local myTeam = LP.Team and LP.Team.Name
+    local pTeam = p.Team and p.Team.Name
+    -- Players still in the lobby (no team yet / picking a team) are not targets
+    if not pTeam or pTeam == "" or pTeam == "Lobby" or pTeam == "NoTeam" then return false end
+    if p:GetAttribute("PickingTeam") == true then return false end
+    if myTeam and myTeam ~= "" and myTeam ~= "Lobby" and myTeam ~= "NoTeam" then
+        if pTeam and pTeam == myTeam then return false end
+    end
+
+    local char = p.Character
+    if not char or not char:IsDescendantOf(Workspace) then return false end
+
+    local head = char:FindFirstChild("Head")
+    local hum  = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+    if not root or not head or not isEntityAlive(char, hum) then return false end
+
+    return true
+end
+
+-- Checks opposing live bots (works immediately from match start)
+local function isEnemyBot(b)
+    if not b or not b:IsDescendantOf(Workspace) then return false end
+    local botRigs = Workspace:FindFirstChild("BotRigs")
+    if not botRigs or not b:IsDescendantOf(botRigs) then return false end
+
+    local myTeam = LP.Team and LP.Team.Name
+    local botTeam = b:GetAttribute("Team")
+    if myTeam and myTeam ~= "" and myTeam ~= "Lobby" and myTeam ~= "NoTeam" then
+        if botTeam and botTeam == myTeam then return false end
+    end
+
+    local head = b:FindFirstChild("Head")
+    local hum  = b:FindFirstChildOfClass("Humanoid")
+    local root = b:FindFirstChild("HumanoidRootPart") or b:FindFirstChild("Torso")
+    if not root or not head or not isEntityAlive(b, hum) then return false end
+
+    return true
+end
+
+----------------------------------------------------------------------
+-- Crosshair Coordinates (Dead Center of Screen in FPS)
+----------------------------------------------------------------------
+local function getAimCenter()
+    local cam = Workspace.CurrentCamera
+    if cam then
+        return cam.ViewportSize * 0.5
+    end
+    return Vector2.new(960, 540)
+end
+
+-- Stealth Hitbox Selector: 70% Body / 30% Head
+local function resolveShotTargetPos(model)
+    if not model then return nil end
+    local head = model:FindFirstChild("Head")
+    local bodyParts = {"UpperTorso", "HumanoidRootPart", "Torso", "LowerTorso"}
+    local bodyList = {}
+    for _, name in ipairs(bodyParts) do
+        local p = model:FindFirstChild(name)
+        if p then table.insert(bodyList, p) end
+    end
+    local bodyPart = (#bodyList > 0 and bodyList[math.random(1, #bodyList)]) or model:FindFirstChild("HumanoidRootPart")
+
+    local chosenPart = bodyPart
+    local mode = string.lower(tostring(Flags.HitMode or "stealth"))
+
+    if string.find(mode, "100") or string.find(mode, "ลำตัวล้วน") or string.find(mode, "body only") then
+        chosenPart = bodyPart or head
+    elseif string.find(mode, "headshot") or string.find(mode, "เน้นหัว") or string.find(mode, "head") then
+        chosenPart = head or bodyPart
+    else
+        -- Stealth: 70% Body, 30% Head
+        local roll = math.random(1, 100)
+        if roll <= 30 and head then
+            chosenPart = head
+        else
+            chosenPart = bodyPart or head
+        end
+    end
+
+    if not chosenPart then return nil end
+
+    -- Natural organic micro-jitter (humanized accuracy to prevent anti-cheat coordinate flags)
+    local jitter = Vector3.new(
+        (math.random() - 0.5) * 0.18,
+        (math.random() - 0.5) * 0.18,
+        (math.random() - 0.5) * 0.18
+    )
+    return chosenPart.Position + jitter
+end
+
+local function getTargetPart(model)
+    if not model then return nil end
+    return model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
+end
+
+local function isVisible(targetPart)
+    local cam = Workspace.CurrentCamera
+    local fromPos = cam and cam.CFrame.Position
+    if not fromPos or not targetPart then return true end
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local ignore = {cam}
+    if LP.Character then table.insert(ignore, LP.Character) end
+    rayParams.FilterDescendantsInstances = ignore
+    rayParams.IgnoreWater = true
+
+    local dir = targetPart.Position - fromPos
+    local result = Workspace:Raycast(fromPos, dir, rayParams)
+    if result then
+        if result.Instance:IsDescendantOf(targetPart.Parent) then
+            return true
+        end
+        return false
+    end
+    return true
+end
+
+-- Pre-cached current target resolved every render frame
+local currentTargetModel  = nil
+local currentTargetPart   = nil
+local currentTargetPos    = nil
+local currentTargetScreen = nil
+
+local function updateBestTarget()
+    -- A stale instance (from an earlier execute) must never touch the shared globals
+    if getgenv()._CURRENT_KRAKEN ~= scriptId then return end
+
+    if not Flags.SilentAim then
+        currentTargetModel  = nil
+        currentTargetPart   = nil
+        currentTargetPos    = nil
+        currentTargetScreen = nil
+        getgenv()._KRAKEN_TARGET_MODEL = nil
+        getgenv()._KRAKEN_TARGET_POS = nil
+        return
+    end
+
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local aimCenter = getAimCenter()
+    local camPos = cam.CFrame.Position
+    local fovRadius = Flags.FovRadius or 300
+    local visibleCheck = Flags.VisibleCheck
+    local aimPriorityStr = string.lower(Flags.AimPriority or "")
+    local isDistancePriority = string.find(aimPriorityStr, "distance", 1, true)
+        or string.find(Flags.AimPriority or "", "ระยะทาง", 1, true)
+        or string.find(Flags.AimPriority or "", "ใกล้ตัว", 1, true)
+
+    local bestModel = nil
+    local bestPart = nil
+    local bestScreen = nil
+    local bestScore = math.huge
+
+    local function evaluate(model, isBot, player)
+        local isAnEnemy = false
+        if isBot then
+            isAnEnemy = isEnemyBot(model)
+        else
+            isAnEnemy = isEnemyPlayer(player)
+        end
+        if not isAnEnemy then return end
+
+        local part = getTargetPart(model)
+        if not part then return end
+
+        local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+        if not onScreen then return end
+
+        local screenVec2 = Vector2.new(screenPos.X, screenPos.Y)
+        local crosshairDist = (screenVec2 - aimCenter).Magnitude
+        if crosshairDist > fovRadius then return end
+
+        if visibleCheck and not isVisible(part) then return end
+
+        local score = crosshairDist
+        if isDistancePriority then
+            score = (part.Position - camPos).Magnitude
+        end
+
+        if score < bestScore then
+            bestScore = score
+            bestModel = model
+            bestPart  = part
+            bestScreen = screenVec2
+        end
+    end
+
+    -- TargetFilter holds localized labels ("ผู้เล่น (Players)"), so match by English keyword
+    local function filterHas(keyword)
+        local list = Flags.TargetFilter
+        if type(list) ~= "table" then return false end
+        for _, v in pairs(list) do
+            if type(v) == "string" and string.find(v, keyword, 1, true) then return true end
+        end
+        return false
+    end
+
+    local allowPlayers = filterHas("Players")
+    local allowBots    = filterHas("Bots")
+
+    -- Real Players (Opposing team only)
+    if allowPlayers then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and p.Character then
+                evaluate(p.Character, false, p)
+            end
+        end
+    end
+
+    -- Bots (Opposing team only)
+    if allowBots then
+        local botRigs = Workspace:FindFirstChild("BotRigs")
+        if botRigs then
+            for _, b in ipairs(botRigs:GetChildren()) do
+                evaluate(b, true, nil)
+            end
+        end
+    end
+
+    currentTargetModel  = bestModel
+    currentTargetPart   = bestPart
+    currentTargetPos    = bestPart and bestPart.Position or nil
+    currentTargetScreen = bestScreen
+    getgenv()._KRAKEN_TARGET_MODEL = bestModel
+    getgenv()._KRAKEN_TARGET_POS = currentTargetPos
+end
+
+trackConn(RunService.RenderStepped:Connect(updateBestTarget))
+
+----------------------------------------------------------------------
+-- Stealth Silent Aim & Safe Namecall Hook
+----------------------------------------------------------------------
+local FireRemotes = {
+    FireRifle      = "directional",
+    FireSMG        = "directional",
+    FireLMG        = "directional",
+    FireSniper     = "directional",
+    FirePistol     = "directional",
+    FireDMR        = "directional",
+    FireHandCannon = "directional",
+    FireShotgun    = "shotgun",
+}
+
+getgenv()._KRAKEN_FLAGS = Flags
+getgenv()._KRAKEN_SCRIPT_ID = scriptId
+
+-- Shot handler: rewritten on every execute (the hook below just dispatches to it).
+-- args is a packed table {n=..., ...}; return it modified, or nil to leave the shot untouched.
+getgenv()._KRAKEN_SHOT_HANDLER = function(remote, args)
+    local rType = FireRemotes[remote.Name]
+    if not rType then return nil end
+    if getgenv()._CURRENT_KRAKEN ~= scriptId then return nil end
+    if not Flags.SilentAim then return nil end
+
+    local targetModel = getgenv()._KRAKEN_TARGET_MODEL
+    if not targetModel or not targetModel.Parent then return nil end
+    if math.random(1, 100) > (Flags.HitChance or 100) then return nil end
+
+    local targetPos = resolveShotTargetPos(targetModel)
+    if not targetPos then return nil end
+
+    local muzzlePos = args[1]
+    if typeof(muzzlePos) ~= "Vector3" then return nil end
+
+    if rType == "directional" then
+        local newDir = (targetPos - muzzlePos).Unit
+        args[2] = newDir
+        if args.n >= 4 then
+            args[4] = newDir
+        end
+        registerShotHit(targetModel, remote.Name)
+        -- args[5] (cone) is left untouched
+        return args
+    elseif rType == "shotgun" then
+        for i = 3, args.n do
+            args[i] = resolveShotTargetPos(targetModel) or targetPos
+        end
+        registerShotHit(targetModel, remote.Name)
+        return args
+    end
+    return nil
+end
+
+-- Hook generation 2: installed once per session. If an older (gen-1) hook is already in
+-- place it stays underneath; modified shots go straight to the raw original, skipping it.
+local HOOK_GEN = 2
+if getgenv()._KRAKEN_HOOK_GEN ~= HOOK_GEN then
+    local prevNamecall
+    prevNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+
+        if method == "FireServer" and not checkcaller() and typeof(self) == "Instance" then
+            local handler = getgenv()._KRAKEN_SHOT_HANDLER
+            if handler then
+                local args = table.pack(...)
+                local ok, newArgs = pcall(handler, self, args)
+                if ok and newArgs then
+                    setnamecallmethod("FireServer")
+                    return (getgenv()._KRAKEN_RAW_NAMECALL or prevNamecall)(self, table.unpack(newArgs, 1, newArgs.n))
+                end
+            end
+        end
+
+        return prevNamecall(self, ...)
+    end))
+    getgenv()._KRAKEN_RAW_NAMECALL = getgenv()._KRAKEN_ORIGINAL_NAMECALL or prevNamecall
+    getgenv()._KRAKEN_ORIGINAL_NAMECALL = getgenv()._KRAKEN_ORIGINAL_NAMECALL or prevNamecall
+    getgenv()._KRAKEN_HOOK_GEN = HOOK_GEN
+end
+
+-- Hook generation 3: the game now fires weapons via a direct call
+-- `(shared.VoxelSend or Remote.FireServer)(Remote, ...)`, which bypasses __namecall.
+-- Hook the FireServer function itself (installed once per session).
+if not getgenv()._KRAKEN_FS_HOOKED then
+    getgenv()._KRAKEN_FS_HOOKED = true
+    local function makeHook(getOld)
+        return newcclosure(function(self, ...)
+            if not checkcaller() and typeof(self) == "Instance" then
+                local handler = getgenv()._KRAKEN_SHOT_HANDLER
+                if handler then
+                    local args = table.pack(...)
+                    local ok, newArgs = pcall(handler, self, args)
+                    if ok and newArgs then
+                        return getOld()(self, table.unpack(newArgs, 1, newArgs.n))
+                    end
+                end
+            end
+            return getOld()(self, ...)
+        end)
+    end
+    pcall(function()
+        local oldFS
+        oldFS = hookfunction(Instance.new("RemoteEvent").FireServer, makeHook(function() return oldFS end))
+        getgenv()._KRAKEN_OLD_FIRESERVER = oldFS
+    end)
+end
+
+-- shared.VoxelSend wrapper (if the game assigns a custom sender, wrap it once)
+task.spawn(function()
+    while getgenv()._CURRENT_KRAKEN == scriptId do
+        local vs = rawget(shared, "VoxelSend")
+        if type(vs) == "function" and vs ~= getgenv()._KRAKEN_VS_WRAPPED then
+            local orig = vs
+            local wrapped = function(remote, ...)
+                local handler = getgenv()._KRAKEN_SHOT_HANDLER
+                if handler and typeof(remote) == "Instance" then
+                    local args = table.pack(...)
+                    local ok, newArgs = pcall(handler, remote, args)
+                    if ok and newArgs then
+                        return orig(remote, table.unpack(newArgs, 1, newArgs.n))
+                    end
+                end
+                return orig(remote, ...)
+            end
+            getgenv()._KRAKEN_VS_WRAPPED = wrapped
+            shared.VoxelSend = wrapped
+        end
+        task.wait(1)
+    end
+end)
+
+-- ReplicatedStorage Damage & Hit Confirmation Sniffer
+pcall(function()
+    local function connectDamageRemote(remote)
+        if remote:IsA("RemoteEvent") then
+            local n = remote.Name:lower()
+            if string.find(n, "damage") or string.find(n, "hit") or string.find(n, "hurt") or string.find(n, "kill") then
+                trackConn(remote.OnClientEvent:Connect(function(...)
+                    local params = {...}
+                    for _, p in ipairs(params) do
+                        if typeof(p) == "Instance" then
+                            local mdl = p:IsA("Model") and p or p:FindFirstAncestorOfClass("Model")
+                            if mdl then
+                                for _, v in ipairs(params) do
+                                    if typeof(v) == "number" then
+                                        local cur, max, _ = getEntityHealth(mdl, mdl:FindFirstChildOfClass("Humanoid"))
+                                        local newCur = cur
+                                        if v > 0 and v <= 100 then
+                                            newCur = (v < cur) and v or math.max(cur - v, 0)
+                                        end
+                                        TrackedEntityHealth[mdl] = { cur = newCur, max = max, lastUpdate = tick() }
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end))
+            end
+        end
+    end
+    for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+        connectDamageRemote(d)
+    end
+    trackConn(ReplicatedStorage.DescendantAdded:Connect(connectDamageRemote))
+end)
+
+----------------------------------------------------------------------
+-- FOV Circle & Visual Lock-On Dot
+----------------------------------------------------------------------
+local fovCircle, targetDot
+pcall(function()
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Thickness = 1.5
+    fovCircle.NumSides = 32
+    fovCircle.Filled = false
+    fovCircle.Transparency = 0.85
+    fovCircle.Visible = false
+    fovCircle.Color = Flags.FovColor
+    fovCircle.Radius = Flags.FovRadius
+
+    targetDot = Drawing.new("Circle")
+    targetDot.Thickness = 1
+    targetDot.NumSides = 32
+    targetDot.Filled = true
+    targetDot.Transparency = 0.95
+    targetDot.Visible = false
+    targetDot.Color = Color3.fromRGB(255, 30, 30)
+    targetDot.Radius = 6
+end)
+
+trackConn(RunService.RenderStepped:Connect(function()
+    if getgenv()._CURRENT_KRAKEN ~= scriptId then
+        fovCircle.Visible = false
+        targetDot.Visible = false
+        return
+    end
+
+    local aimCenter = getAimCenter()
+
+    -- FOV circle is always drawn around crosshair whenever enabled
+    if Flags.ShowFov and Flags.SilentAim then
+        fovCircle.Position = aimCenter
+        fovCircle.Radius   = Flags.FovRadius or 300
+        fovCircle.Color    = Flags.FovColor
+        fovCircle.Visible  = true
+    else
+        fovCircle.Visible  = false
+    end
+
+    -- Lock-On Dot renders on target head when inside FOV
+    if Flags.ShowTargetDot and Flags.SilentAim and currentTargetScreen then
+        targetDot.Position = currentTargetScreen
+        targetDot.Visible  = true
+    else
+        targetDot.Visible  = false
+    end
+end))
+
+----------------------------------------------------------------------
+-- High Performance Enemy-Only ESP Engine
+----------------------------------------------------------------------
+local ESPCache = {}
+
+-- 4-Stage Smooth Dynamic Health Gradient: Green (100%) -> Yellow (50%) -> Orange (25%) -> Red (0%)
+local function getHealthColor(percent)
+    percent = math.clamp(percent, 0, 1)
+    if percent >= 0.5 then
+        -- 50% to 100%: Yellow (255, 215, 0) -> Green (46, 204, 113)
+        local t = (percent - 0.5) * 2
+        return Color3.fromRGB(
+            math.floor(255 + (46 - 255) * t),
+            math.floor(215 + (204 - 215) * t),
+            math.floor(0 + (113 - 0) * t)
+        )
+    elseif percent >= 0.25 then
+        -- 25% to 50%: Orange (255, 130, 30) -> Yellow (255, 215, 0)
+        local t = (percent - 0.25) * 4
+        return Color3.fromRGB(
+            255,
+            math.floor(130 + (215 - 130) * t),
+            math.floor(30 + (0 - 30) * t)
+        )
+    else
+        -- 0% to 25%: Red (255, 45, 45) -> Orange (255, 130, 30)
+        local t = percent * 4
+        return Color3.fromRGB(
+            255,
+            math.floor(45 + (130 - 45) * t),
+            math.floor(45 + (30 - 45) * t)
+        )
+    end
+end
+
+local function createESPEntry(model, isBot)
+    local entry = {
+        Model      = model,
+        IsBot      = isBot,
+        BoxOutline = Drawing.new("Square"),
+        Box        = Drawing.new("Square"),
+        HealthBg   = Drawing.new("Square"),
+        HealthBar  = Drawing.new("Square"),
+        Name       = Drawing.new("Text"),
+        Dist       = Drawing.new("Text"),
+        HealthNum  = Drawing.new("Text"),
+        Snapline   = Drawing.new("Line"),
+        Highlight  = nil,
+    }
+
+    entry.BoxOutline.Thickness = 2.5
+    entry.BoxOutline.Filled = false
+    entry.BoxOutline.Color = Color3.fromRGB(0, 0, 0)
+    entry.BoxOutline.Transparency = 0.6
+    entry.BoxOutline.Visible = false
+
+    entry.Box.Thickness = 1.2
+    entry.Box.Filled = false
+    entry.Box.Transparency = 1
+    entry.Box.Visible = false
+
+    entry.Name.Size = 13
+    entry.Name.Center = true
+    entry.Name.Outline = true
+    entry.Name.Color = Color3.fromRGB(255, 255, 255)
+    entry.Name.Visible = false
+
+    entry.Dist.Size = 12
+    entry.Dist.Center = true
+    entry.Dist.Outline = true
+    entry.Dist.Color = Color3.fromRGB(220, 220, 220)
+    entry.Dist.Visible = false
+
+    entry.HealthBg.Thickness = 1
+    entry.HealthBg.Filled = true
+    entry.HealthBg.Color = Color3.fromRGB(15, 17, 22)
+    entry.HealthBg.Transparency = 0.85
+    entry.HealthBg.Visible = false
+
+    entry.HealthBar.Thickness = 1
+    entry.HealthBar.Filled = true
+    entry.HealthBar.Transparency = 1
+    entry.HealthBar.Visible = false
+
+    pcall(function()
+        entry.HealthBg.ZIndex  = 1
+        entry.HealthBar.ZIndex = 2
+        entry.HealthNum.ZIndex = 3
+    end)
+
+    entry.HealthNum.Size = 11
+    entry.HealthNum.Center = true
+    entry.HealthNum.Outline = true
+    entry.HealthNum.OutlineColor = Color3.fromRGB(0, 0, 0)
+    entry.HealthNum.Color = Color3.fromRGB(46, 204, 113)
+    entry.HealthNum.Visible = false
+
+    entry.Snapline.Thickness = 1
+    entry.Snapline.Transparency = 0.6
+    entry.Snapline.Visible = false
+
+    -- Character Chams / Highlight (Always created and attached)
+    pcall(function()
+        local hl = Instance.new("Highlight")
+        hl.Name = "Kraken_Chams"
+        hl.Adornee = model
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.FillColor = isBot and (Flags.BotColor or Color3.fromRGB(255, 170, 40)) or (Flags.EnemyColor or Color3.fromRGB(255, 60, 60))
+        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+        hl.FillTransparency = Flags.ChamsTransparency or 0.5
+        hl.OutlineTransparency = 0.2
+        hl.Enabled = (Flags.ChamsEnabled ~= false)
+        hl.Parent = model
+        entry.Highlight = hl
+    end)
+
+    return entry
+end
+
+local ESP_DRAW_KEYS = {"BoxOutline", "Box", "HealthBg", "HealthBar", "Name", "Dist", "HealthNum", "Snapline"}
+
+-- Only touches Drawing objects and destroys Highlight safely
+local function removeESPEntry(entry)
+    for _, key in ipairs(ESP_DRAW_KEYS) do
+        local draw = entry[key]
+        if draw then
+            pcall(function() draw:Remove() end)
+        end
+    end
+    if entry.Highlight then
+        pcall(function() entry.Highlight:Destroy() end)
+        entry.Highlight = nil
+    end
+end
+
+local function hideESPEntry(entry)
+    for _, key in ipairs(ESP_DRAW_KEYS) do
+        local draw = entry[key]
+        if draw then draw.Visible = false end
+    end
+    if entry.Highlight then
+        local showChams = (Flags.ChamsEnabled ~= false) and (Flags.ChamsEnabled or hasESPElement("Chams") or hasESPElement("Highlight") or hasESPElement("ไฮไลท์"))
+        entry.Highlight.Enabled = showChams and true or false
+    end
+end
+
+local function hideAllESP()
+    for _, entry in pairs(ESPCache) do
+        for _, key in ipairs(ESP_DRAW_KEYS) do
+            local draw = entry[key]
+            if draw then draw.Visible = false end
+        end
+        if entry.Highlight then
+            entry.Highlight.Enabled = false
+        end
+    end
+end
+
+-- Dropdown options are localized ("กรอบ (Boxes)") so match by English keyword substring.
+local function hasESPElement(keyword)
+    local list = Flags.ESPElements
+    if type(list) ~= "table" then return false end
+    for _, v in pairs(list) do
+        if type(v) == "string" and string.find(v, keyword, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function updateESP()
+    if getgenv()._CURRENT_KRAKEN ~= scriptId then return end
+
+    if not Flags.ESPEnabled then
+        hideAllESP()
+        return
+    end
+
+    local showBoxes    = hasESPElement("Boxes")
+    local showNames    = hasESPElement("Names")
+    local showDist     = hasESPElement("Distance")
+    local showHealth   = hasESPElement("Health")
+    local showSnap     = hasESPElement("Snaplines")
+    local showChams    = (Flags.ChamsEnabled ~= false) and (Flags.ChamsEnabled or hasESPElement("Chams") or hasESPElement("Highlight") or hasESPElement("ไฮไลท์"))
+
+    if not (showBoxes or showNames or showDist or showHealth or showSnap or showChams) then
+        hideAllESP()
+        return
+    end
+
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local screenCenterBottom = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
+    local myPos = cam.CFrame.Position
+    local maxDist = (Flags.MaxDistance and Flags.MaxDistance > 0) and Flags.MaxDistance or 10000
+    local enemyColor = Flags.EnemyColor or Color3.fromRGB(255, 60, 60)
+    local botColor = Flags.BotColor or Color3.fromRGB(255, 170, 40)
+    local currentEntities = {}
+
+    local function processModel(model, isBot, player)
+        local hum  = model:FindFirstChildOfClass("Humanoid")
+        local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
+        local head = model:FindFirstChild("Head")
+        if not root or not head or not isEntityAlive(model, hum) then return end
+
+        currentEntities[model] = true
+        local entry = ESPCache[model]
+        if not entry then
+            entry = createESPEntry(model, isBot)
+            ESPCache[model] = entry
+        end
+
+        local color = isBot and botColor or enemyColor
+        local dist = (root.Position - myPos).Magnitude
+
+        -- Update Character Chams / Highlight (Always active in 3D through walls)
+        if entry.Highlight then
+            if showChams and (maxDist >= 10000 or dist <= maxDist) then
+                entry.Highlight.FillColor = color
+                entry.Highlight.FillTransparency = Flags.ChamsTransparency or 0.5
+                entry.Highlight.Enabled = true
+            else
+                entry.Highlight.Enabled = false
+            end
+        end
+
+        -- Distance culling (only if user explicitly lowers slider below 10,000)
+        if maxDist < 10000 and dist > maxDist then
+            for _, key in ipairs(ESP_DRAW_KEYS) do
+                local draw = entry[key]
+                if draw then draw.Visible = false end
+            end
+            return
+        end
+
+        -- Check 2D viewport projection for Drawing elements
+        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+        if not onScreen or screenPos.Z <= 0 then
+            for _, key in ipairs(ESP_DRAW_KEYS) do
+                local draw = entry[key]
+                if draw then draw.Visible = false end
+            end
+            return
+        end
+
+        -- Precise Bounding Box from Head top to Feet sole
+        local headTopPos = head.Position + Vector3.new(0, 0.8, 0)
+        local feetPos    = root.Position - Vector3.new(0, 2.8, 0)
+
+        local topPos = cam:WorldToViewportPoint(headTopPos)
+        local bottomPos = cam:WorldToViewportPoint(feetPos)
+        if topPos.Z <= 0 or bottomPos.Z <= 0 then
+            for _, key in ipairs(ESP_DRAW_KEYS) do
+                local draw = entry[key]
+                if draw then draw.Visible = false end
+            end
+            return
+        end
+
+        local boxY   = math.min(topPos.Y, bottomPos.Y)
+        local height = math.max(math.abs(topPos.Y - bottomPos.Y), 14)
+        local width  = math.max(height * 0.62, 8)
+        local boxX   = screenPos.X - width / 2
+
+        -- Box
+        if showBoxes then
+            entry.BoxOutline.Size     = Vector2.new(width, height)
+            entry.BoxOutline.Position = Vector2.new(boxX, boxY)
+            entry.BoxOutline.Visible  = true
+
+            entry.Box.Size            = Vector2.new(width, height)
+            entry.Box.Position        = Vector2.new(boxX, boxY)
+            entry.Box.Color           = color
+            entry.Box.Visible         = true
+        else
+            entry.Box.Visible        = false
+            entry.BoxOutline.Visible = false
+        end
+
+        -- Names (Always shown when enabled, from spawn to infinite distance)
+        if showNames then
+            local displayName = isBot and ("[BOT] " .. model.Name) or (player and player.DisplayName or model.Name)
+            entry.Name.Text     = displayName
+            entry.Name.Color    = color
+            entry.Name.Position = Vector2.new(screenPos.X, boxY - 15)
+            entry.Name.Visible  = true
+        else
+            entry.Name.Visible = false
+        end
+
+        -- Distance (Always shown when enabled)
+        if showDist then
+            entry.Dist.Text     = string.format("[%dm]", math.floor(dist))
+            entry.Dist.Position = Vector2.new(screenPos.X, boxY + height + 2)
+            entry.Dist.Visible  = true
+        else
+            entry.Dist.Visible = false
+        end
+
+        -- Health Bar (Tactical Mockup Match: 4px Bar, High Contrast Dark Bg, Clean [HP] Numeric Offset)
+        -- Bots have no client-side HP (server never replicates it), so skip the bar for them
+        if showHealth and not isBot then
+            local curHp, maxHp, hpPercent = getEntityHealth(model, hum)
+            local barWidth = 4
+            local barHeight = math.clamp(math.floor(height * hpPercent), 0, height)
+            local healthColor = getHealthColor(hpPercent)
+
+            entry.HealthBg.Size         = Vector2.new(barWidth + 2, height + 2)
+            entry.HealthBg.Position     = Vector2.new(boxX - barWidth - 6, boxY - 1)
+            entry.HealthBg.Color        = Color3.fromRGB(15, 17, 22)
+            entry.HealthBg.Filled       = true
+            entry.HealthBg.Transparency = 0.85
+            entry.HealthBg.Visible      = true
+
+            entry.HealthBar.Size         = Vector2.new(barWidth, math.max(barHeight, 1))
+            entry.HealthBar.Position     = Vector2.new(boxX - barWidth - 5, boxY + (height - barHeight))
+            entry.HealthBar.Color        = healthColor
+            entry.HealthBar.Filled       = true
+            entry.HealthBar.Transparency = 1
+            entry.HealthBar.Visible      = (barHeight > 0)
+
+            if entry.HealthNum then
+                if hpPercent < 1 then
+                    entry.HealthNum.Text     = string.format("%d HP", math.floor(curHp))
+                    entry.HealthNum.Color    = healthColor
+                    entry.HealthNum.Position = Vector2.new(boxX - barWidth - 22, math.clamp(boxY + (height - barHeight) - 5, boxY, boxY + height - 12))
+                    entry.HealthNum.Visible  = true
+                else
+                    entry.HealthNum.Visible  = false
+                end
+            end
+        else
+            entry.HealthBar.Visible = false
+            entry.HealthBg.Visible  = false
+            if entry.HealthNum then entry.HealthNum.Visible = false end
+        end
+
+        -- Snapline
+        if showSnap then
+            entry.Snapline.From    = screenCenterBottom
+            entry.Snapline.To      = Vector2.new(screenPos.X, boxY + height)
+            entry.Snapline.Color   = color
+            entry.Snapline.Visible = true
+        else
+            entry.Snapline.Visible = false
+        end
+    end
+
+    -- Process Real Players (Strictly opposing enemy team only)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if isEnemyPlayer(p) and p.Character and p.Character:IsDescendantOf(Workspace) then
+            processModel(p.Character, false, p)
+        end
+    end
+
+    -- Process Bots (Strictly opposing enemy team only)
+    local botRigs = Workspace:FindFirstChild("BotRigs")
+    if botRigs then
+        for _, b in ipairs(botRigs:GetChildren()) do
+            if isEnemyBot(b) and b:IsDescendantOf(Workspace) then
+                processModel(b, true, nil)
+            end
+        end
+    end
+
+    -- Cleanup missing entities (when dead / despawned)
+    for model, entry in pairs(ESPCache) do
+        if not currentEntities[model] then
+            removeESPEntry(entry)
+            ESPCache[model] = nil
+            TrackedEntityHealth[model] = nil
+        end
+    end
+end
+
+trackConn(RunService.RenderStepped:Connect(updateESP))
+
+----------------------------------------------------------------------
+-- World & Environment Mods
+----------------------------------------------------------------------
+local originalLighting = {
+    Brightness    = Lighting.Brightness,
+    ClockTime     = Lighting.ClockTime,
+    FogEnd        = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient       = Lighting.Ambient,
+}
+
+local function applyFullbright(state)
+    if state then
+        Lighting.Brightness    = 2.5
+        Lighting.ClockTime     = 14
+        Lighting.FogEnd        = 100000
+        Lighting.GlobalShadows = false
+        Lighting.Ambient       = Color3.fromRGB(220, 220, 220)
+    else
+        Lighting.Brightness    = originalLighting.Brightness
+        Lighting.ClockTime     = originalLighting.ClockTime
+        Lighting.FogEnd        = originalLighting.FogEnd
+        Lighting.GlobalShadows = originalLighting.GlobalShadows
+        Lighting.Ambient       = originalLighting.Ambient
+    end
+end
+
+local function applyRemoveFog(state)
+    local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+    if atmosphere then
+        atmosphere.Density = state and 0 or 0.395
+    end
+    Lighting.FogEnd = state and 1e6 or originalLighting.FogEnd
+end
+
+----------------------------------------------------------------------
+-- Anti-AFK Engine
+----------------------------------------------------------------------
+LP.Idled:Connect(function()
+    if Flags.AntiAfk and getgenv()._CURRENT_KRAKEN == scriptId then
+        pcall(function()
+            VirtualUser:Button2Down(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+            task.wait(0.5)
+            VirtualUser:Button2Up(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+        end)
+    end
+end)
+
+----------------------------------------------------------------------
+-- VantixUI Window Creation & Layout (Pure Silver Edition)
+----------------------------------------------------------------------
+local vp = Camera and Camera.ViewportSize or Vector2.new(1920, 1080)
+local winWidth  = isMobile and math.clamp(math.floor(vp.X * 0.88), 320, 620) or 800
+local winHeight = isMobile and math.clamp(math.floor(vp.Y * 0.82), 280, 460) or 490
+
+local Window = VantixUI:CreateWindow({
+    Title       = "Honymoon Hub | สงครามว็อกเซล",
+    Theme       = "Vantix",
+    AccentColor = Color3.fromRGB(255, 255, 255),
+    LogoID      = 110034487018208,
+    Size        = {winWidth, winHeight},
+})
+
+pcall(function()
+    VantixUI:SetAccentColor(Color3.fromRGB(255, 255, 255))
+end)
+
+Window:Notify({
+    Title    = "Honymoon Hub Stealth",
+    Text     = "ระบบเนียน 70% ลำตัว / 30% หัว + ESP ทำงานแล้ว! [แตะปุ่ม Open หรือ RCtrl/Insert]",
+    Icon     = "shield-check",
+    Duration = 4,
+})
+
+----------------------------------------------------------------------
+-- User Profile Privacy & Online Status Badge
+----------------------------------------------------------------------
+local profileUsernameLabel = nil
+
+local function maskUsername(name)
+    if not name or #name == 0 then return "***" end
+    local len = #name
+    if len <= 2 then
+        return string.rep("*", len)
+    elseif len <= 4 then
+        return string.sub(name, 1, 1) .. string.rep("*", len - 1)
+    else
+        return string.sub(name, 1, 1) .. string.rep("*", len - 2) .. string.sub(name, -1)
+    end
+end
+
+local function setupUserProfileBadge()
+    task.spawn(function()
+        local profile
+        local start = tick()
+        while tick() - start < 5 do
+            local gui = getgenv().VantixUIGui
+            if gui and gui.Parent then
+                profile = gui:FindFirstChild("Profile", true)
+                if profile then break end
+            end
+            if not profile then
+                local CoreGui = game:GetService("CoreGui")
+                local pcallOk, found = pcall(function()
+                    return CoreGui:FindFirstChild("Profile", true)
+                end)
+                if pcallOk and found then
+                    profile = found
+                    break
+                end
+            end
+            task.wait(0.1)
+        end
+
+        if not profile then return end
+
+        local avatar = profile:FindFirstChild("Avatar")
+        local labels = {}
+        for _, sub in ipairs(profile:GetChildren()) do
+            if sub:IsA("TextLabel") and sub.Name == "Lbl" then
+                table.insert(labels, sub)
+            end
+        end
+
+        table.sort(labels, function(a, b)
+            return a.Position.Y.Offset < b.Position.Y.Offset
+        end)
+
+        -- Mask username label (top label)
+        if labels[1] then
+            profileUsernameLabel = labels[1]
+            local realName = LP.Name
+            local masked = maskUsername(realName)
+            if Flags.MaskName then
+                labels[1].Text = masked
+            end
+            trackConn(labels[1]:GetPropertyChangedSignal("Text"):Connect(function()
+                if Flags.MaskName and labels[1].Text ~= masked then
+                    labels[1].Text = masked
+                end
+            end))
+        end
+
+        -- Online status label (bottom label)
+        if labels[2] then
+            labels[2].Text = "● Online"
+            labels[2].TextColor3 = Color3.fromRGB(34, 197, 94)
+            trackConn(labels[2]:GetPropertyChangedSignal("Text"):Connect(function()
+                if labels[2].Text ~= "● Online" then
+                    labels[2].Text = "● Online"
+                    labels[2].TextColor3 = Color3.fromRGB(34, 197, 94)
+                end
+            end))
+
+            -- Make it clickable with feedback
+            local clickBtn = labels[2]:FindFirstChild("OnlineClickBtn")
+            if not clickBtn then
+                clickBtn = Instance.new("TextButton")
+                clickBtn.Name = "OnlineClickBtn"
+                clickBtn.BackgroundTransparency = 1
+                clickBtn.Text = ""
+                clickBtn.Size = UDim2.new(1, 0, 1, 0)
+                clickBtn.ZIndex = labels[2].ZIndex + 2
+                clickBtn.Parent = labels[2]
+                trackConn(clickBtn.MouseButton1Click:Connect(function()
+                    Window:Notify({
+                        Title = "สถานะออนไลน์",
+                        Text = "ระบบออนไลน์สมบูรณ์ • พรางชื่อ: " .. (Flags.MaskName and maskUsername(LP.Name) or LP.Name),
+                        Icon = "shield-check",
+                        Duration = 2.5
+                    })
+                end))
+            end
+        end
+
+        -- Discord-style circular green online badge on the avatar
+        if avatar and not avatar:FindFirstChild("OnlineBadge") then
+            local badge = Instance.new("Frame")
+            badge.Name = "OnlineBadge"
+            badge.Size = UDim2.new(0, 13, 0, 13)
+            badge.AnchorPoint = Vector2.new(1, 1)
+            badge.Position = UDim2.new(1, 1, 1, 1)
+            badge.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+            badge.BorderSizePixel = 0
+            badge.ZIndex = avatar.ZIndex + 5
+
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(1, 0)
+            corner.Parent = badge
+
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = Color3.fromRGB(14, 16, 20)
+            stroke.Thickness = 2.2
+            stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            stroke.Parent = badge
+
+            badge.Parent = avatar
+        end
+    end)
+end
+
+setupUserProfileBadge()
+
+-- Click-to-type numeric input for VantixUI sliders.
+-- Overlays a TextBox on the slider's value label: click the number, type a value, press Enter.
+-- Values outside the slider's Min/Max are clamped by the slider itself.
+local function makeSliderEditable(title, sliderObj)
+    pcall(function()
+        local gui = getgenv().VantixUIGui
+        if not gui then return end
+
+        local row
+        for _, d in ipairs(gui:GetDescendants()) do
+            if d.Name == "SlRow_" .. title and d:IsA("Frame") then row = d break end
+        end
+        if not row then return end
+
+        local valLbl
+        for _, c in ipairs(row:GetChildren()) do
+            if c:IsA("TextLabel") and c.AnchorPoint.X == 1 and c.TextXAlignment == Enum.TextXAlignment.Right then
+                valLbl = c
+                break
+            end
+        end
+        if not valLbl then return end
+
+        local box = Instance.new("TextBox")
+        box.Name                   = "ValueInput"
+        box.AnchorPoint            = valLbl.AnchorPoint
+        box.Position               = UDim2.new(valLbl.Position.X.Scale, valLbl.Position.X.Offset, valLbl.Position.Y.Scale, valLbl.Position.Y.Offset - 1)
+        box.Size                   = UDim2.new(0, 64, 0, 22)
+        box.BackgroundColor3       = Color3.fromRGB(14, 16, 20)
+        box.BackgroundTransparency = 1
+        box.BorderSizePixel        = 0
+        box.Font                   = valLbl.Font
+        box.TextSize               = valLbl.TextSize
+        box.TextColor3             = valLbl.TextColor3
+        box.TextXAlignment         = Enum.TextXAlignment.Right
+        box.ClearTextOnFocus       = false
+        box.PlaceholderText        = ""
+        box.Text                   = valLbl.Text
+        box.ZIndex                 = valLbl.ZIndex + 1
+        box.Parent                 = row
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 5)
+        corner.Parent = box
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingRight = UDim.new(0, 5)
+        pad.Parent = box
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(62, 67, 80)
+        stroke.Thickness = 1
+        stroke.Transparency = 0.2
+        stroke.Enabled = false
+        stroke.Parent = box
+
+        valLbl.Visible = false
+
+        -- keep the box in sync with slider drags / loaded configs
+        valLbl:GetPropertyChangedSignal("Text"):Connect(function()
+            if not box:IsFocused() then box.Text = valLbl.Text end
+        end)
+
+        box.MouseEnter:Connect(function()
+            if not box:IsFocused() then box.BackgroundTransparency = 0.7 end
+        end)
+        box.MouseLeave:Connect(function()
+            if not box:IsFocused() then box.BackgroundTransparency = 1 end
+        end)
+
+        box.Focused:Connect(function()
+            box.BackgroundTransparency = 0.25
+            stroke.Enabled = true
+            box.CursorPosition = #box.Text + 1
+            box.SelectionStart = 1 -- select all so typing replaces the number
+        end)
+
+        box.FocusLost:Connect(function()
+            stroke.Enabled = false
+            box.BackgroundTransparency = 1
+            local n = tonumber((box.Text:gsub("[^%d%.%-]", "")))
+            if n then
+                pcall(function() sliderObj:Set(n) end)
+            end
+            local ok, cur = pcall(function() return sliderObj:Get() end)
+            if ok and cur then box.Text = tostring(math.round(cur)) else box.Text = valLbl.Text end
+        end)
+    end)
+end
+
+----------------------------------------------------------------------
+-- TAB 1: Combat (Silent Aim & Weapon Mods)
+----------------------------------------------------------------------
+local CombatTab = Window:AddTab("การต่อสู้ (Combat)", "crosshair")
+
+local silentAimToggle = CombatTab:AddToggle({
+    Title    = "ไซเลนท์เอม (Silent Aim)",
+    Subtitle = "เบี่ยงวิถีกระสุนเข้าหาศัตรูอัตโนมัติในวง FOV",
+    Icon     = "crosshair",
+    Default  = Flags.SilentAim,
+    Callback = function(state)
+        Flags.SilentAim = state
+    end,
+})
+
+local hitModeDropdown = CombatTab:AddDropdown({
+    Title    = "โหมดการยิง (Hit Distribution)",
+    Subtitle = "สุ่มยิงเนียน 70% ลำตัว / 30% หัว เลี่ยงการโดนแบน",
+    Icon     = "shield-check",
+    Options  = {"เนียน (ลำตัว 70% / หัว 30%)", "ลำตัวล้วน (Body 100%)", "เน้นหัว (Headshot Focus)"},
+    Default  = Flags.HitMode,
+    Callback = function(selected)
+        Flags.HitMode = selected
+    end,
+})
+
+local aimPriorityDropdown = CombatTab:AddDropdown({
+    Title    = "การเลือกล็อคเป้า (Aim Priority)",
+    Subtitle = "ลำดับความสำคัญในการเลือกเป้าหมาย",
+    Icon     = "arrow-up-right",
+    Options  = {"ใกล้เป้าเล็งสุด (Closest to Crosshair)", "ใกล้ตัวสุด (Closest Distance)"},
+    Default  = Flags.AimPriority,
+    Callback = function(selected)
+        Flags.AimPriority = selected
+    end,
+})
+
+local targetFilterDropdown = CombatTab:AddMultiDropdown({
+    Title    = "เป้าหมายที่ล็อค (Target Filter)",
+    Subtitle = "เลือกประเภทเป้าหมายที่ต้องการล็อค",
+    Icon     = "users",
+    Options  = {"ผู้เล่น (Players)", "บอท (Bots)"},
+    Default  = Flags.TargetFilter,
+    Callback = function(selected)
+        Flags.TargetFilter = selected
+    end,
+})
+
+local wallCheckToggle = CombatTab:AddToggle({
+    Title    = "เช็คกำแพง (Wall / Visible Check)",
+    Subtitle = "ล็อคเฉพาะศัตรูที่มองเห็นตัวเท่านั้น (ไม่ยิงทะลุกำแพง)",
+    Icon     = "eye",
+    Default  = Flags.VisibleCheck,
+    Callback = function(state)
+        Flags.VisibleCheck = state
+    end,
+})
+
+local hitChanceSlider = CombatTab:AddSlider({
+    Title    = "โอกาสยิงโดน (Hit Chance %)",
+    Subtitle = "เปอร์เซ็นต์ความแม่นยำของกระสุน",
+    Icon     = "percent",
+    Min      = 1,
+    Max      = 100,
+    Default  = Flags.HitChance,
+    Callback = function(value)
+        Flags.HitChance = value
+    end,
+})
+makeSliderEditable("โอกาสยิงโดน (Hit Chance %)", hitChanceSlider)
+
+CombatTab:AddSeparator()
+
+local showFovToggle = CombatTab:AddToggle({
+    Title    = "แสดงวงเล็ง (Draw FOV Circle)",
+    Subtitle = "วาดวงกลมระยะการทำงานของ Silent Aim กลางจอ",
+    Icon     = "circle",
+    Default  = Flags.ShowFov,
+    Callback = function(state)
+        Flags.ShowFov = state
+    end,
+})
+
+local fovRadiusSlider = CombatTab:AddSlider({
+    Title    = "รัศมีวงเล็ง (FOV Radius)",
+    Subtitle = "ขนาดวงกลม FOV ในหน่วยพิกเซล",
+    Icon     = "maximize-2",
+    Min      = 40,
+    Max      = 700,
+    Default  = Flags.FovRadius,
+    Callback = function(value)
+        Flags.FovRadius = value
+    end,
+})
+makeSliderEditable("รัศมีวงเล็ง (FOV Radius)", fovRadiusSlider)
+
+local fovColorPicker = CombatTab:AddColorPicker({
+    Title    = "สีวงเล็ง (FOV Circle Color)",
+    Icon     = "palette",
+    Default  = Flags.FovColor,
+    Callback = function(color)
+        Flags.FovColor = color
+    end,
+})
+
+----------------------------------------------------------------------
+-- TAB 2: Visuals (Clean Enemy-Only ESP)
+----------------------------------------------------------------------
+local VisualsTab = Window:AddTab("มองทะลุ (Visuals ESP)", "eye")
+
+local espMasterToggle = VisualsTab:AddToggle({
+    Title    = "เปิดใช้งาน ESP (Master ESP)",
+    Subtitle = "แสดงตำแหน่งศัตรู (เฉพาะทีมตรงข้ามและบอทศัตรู)",
+    Icon     = "eye",
+    Default  = Flags.ESPEnabled,
+    Callback = function(state)
+        Flags.ESPEnabled = state
+        if not state then hideAllESP() end
+    end,
+})
+
+local chamsToggle = VisualsTab:AddToggle({
+    Title    = "ไฮไลท์ตัวละคร (Player & Bot Chams)",
+    Subtitle = "เปิดแสงเรืองทะลุกำแพงตลอดทั้งแมพตามสีทีมศัตรู",
+    Icon     = "sparkles",
+    Default  = Flags.ChamsEnabled,
+    Callback = function(state)
+        Flags.ChamsEnabled = state
+        if not state then
+            for _, entry in pairs(ESPCache) do
+                if entry.Highlight then entry.Highlight.Enabled = false end
+            end
+        end
+    end,
+})
+
+local espElementsDropdown = VisualsTab:AddMultiDropdown({
+    Title    = "รูปแบบ ESP (ESP Elements)",
+    Subtitle = "เลือกข้อมูลที่ต้องการแสดงบนตัวศัตรู",
+    Icon     = "layers",
+    Options  = {"กรอบ (Boxes)", "ชื่อ (Names)", "หลอดเลือด (Health)", "ระยะทาง (Distance)", "เส้นนำสายตา (Snaplines)", "ไฮไลท์ตัวละคร (Chams)"},
+    Default  = Flags.ESPElements,
+    Callback = function(selected)
+        Flags.ESPElements = selected
+    end,
+})
+
+local chamsTransSlider = VisualsTab:AddSlider({
+    Title    = "ความโปร่งใสไฮไลท์ (Chams Transparency)",
+    Subtitle = "ปรับความจางของแสงไฮไลท์บนตัวศัตรู (เปอร์เซ็นต์)",
+    Icon     = "sparkles",
+    Min      = 0,
+    Max      = 100,
+    Default  = math.round(Flags.ChamsTransparency * 100),
+    Callback = function(value)
+        Flags.ChamsTransparency = value / 100
+    end,
+})
+makeSliderEditable("ความโปร่งใสไฮไลท์ (Chams Transparency)", chamsTransSlider)
+
+local espMaxDistSlider = VisualsTab:AddSlider({
+    Title    = "ระยะแสดงผลสูงสุด (Max Distance)",
+    Subtitle = "ระยะห่างสูงสุดที่จะแสดง ESP (เมตร)",
+    Icon     = "ruler",
+    Min      = 50,
+    Max      = 10000,
+    Default  = Flags.MaxDistance,
+    Callback = function(value)
+        Flags.MaxDistance = value
+    end,
+})
+makeSliderEditable("ระยะแสดงผลสูงสุด (Max Distance)", espMaxDistSlider)
+
+local showNamesPast180Toggle = VisualsTab:AddToggle({
+    Title    = "แสดงชื่อและเลือดระยะไกล (Distant Details)",
+    Subtitle = "เปิด = แสดงชื่อ หลอดเลือด และระยะทางทุกระยะ (ไม่ตัดทิ้ง)",
+    Icon     = "type",
+    Default  = Flags.ShowNamesPast180,
+    Callback = function(state)
+        Flags.ShowNamesPast180 = state
+    end,
+})
+
+VisualsTab:AddSeparator()
+
+local enemyColorPicker = VisualsTab:AddColorPicker({
+    Title    = "สีผู้เล่นศัตรู (Enemy Player Color)",
+    Icon     = "palette",
+    Default  = Flags.EnemyColor,
+    Callback = function(color)
+        Flags.EnemyColor = color
+    end,
+})
+
+local botColorPicker = VisualsTab:AddColorPicker({
+    Title    = "สีบอทศัตรู (Enemy Bot Color)",
+    Icon     = "palette",
+    Default  = Flags.BotColor,
+    Callback = function(color)
+        Flags.BotColor = color
+    end,
+})
+
+VisualsTab:AddSeparator()
+
+local fullbrightToggle = VisualsTab:AddToggle({
+    Title    = "สว่างชัดเจน (Fullbright)",
+    Subtitle = "เพิ่มความสว่างสูงสุด ลบเงามืดในอาคาร",
+    Icon     = "sun",
+    Default  = Flags.Fullbright,
+    Callback = function(state)
+        Flags.Fullbright = state
+        applyFullbright(state)
+    end,
+})
+
+local removeFogToggle = VisualsTab:AddToggle({
+    Title    = "ลบหมอกควัน (Remove Fog)",
+    Subtitle = "มองเห็นชัดเจนทั้งแมพ ลบหมอกบังสายตา",
+    Icon     = "cloud-off",
+    Default  = Flags.RemoveFog,
+    Callback = function(state)
+        Flags.RemoveFog = state
+        applyRemoveFog(state)
+    end,
+})
+
+----------------------------------------------------------------------
+-- TAB 3: Utility & Misc
+----------------------------------------------------------------------
+local MiscTab = Window:AddTab("ทั่วไป (Misc)", "shield")
+
+local antiAfkToggle = MiscTab:AddToggle({
+    Title    = "กันหลุด (Anti-AFK)",
+    Subtitle = "ป้องกันการถูกเตะเมื่อไม่ได้ขยับตัวเกิน 20 นาที",
+    Icon     = "clock",
+    Default  = Flags.AntiAfk,
+    Callback = function(state)
+        Flags.AntiAfk = state
+    end,
+})
+
+local maskNameToggle = MiscTab:AddToggle({
+    Title    = "พรางชื่อโปรไฟล์ (Mask Profile Name)",
+    Subtitle = "ซ่อนชื่อด้วยเครื่องหมายดอกจัน (*) ป้องกันการมองเห็น",
+    Icon     = "eye-off",
+    Default  = Flags.MaskName,
+    Callback = function(state)
+        Flags.MaskName = state
+        if profileUsernameLabel then
+            profileUsernameLabel.Text = state and maskUsername(LP.Name) or LP.Name
+        end
+    end,
+})
+
+MiscTab:AddSeparator()
+
+MiscTab:AddButton({
+    Title    = "เข้าเซิร์ฟเดิม (Rejoin Server)",
+    Subtitle = "เชื่อมต่อห้องเดิมใหม่อีกครั้ง",
+    Icon     = "refresh-cw",
+    Text     = "เข้าใหม่",
+    Callback = function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+    end,
+})
+
+MiscTab:AddButton({
+    Title    = "ย้ายเซิร์ฟเวอร์ (Server Hop)",
+    Subtitle = "ค้นหาและย้ายไปยังเซิร์ฟเวอร์อื่นอัตโนมัติ",
+    Icon     = "globe",
+    Text     = "ย้ายเซิร์ฟ",
+    Callback = function()
+        local success, servers = pcall(function()
+            local req = game:HttpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId))
+            return HttpService:JSONDecode(req)
+        end)
+        if success and servers and servers.data then
+            for _, s in ipairs(servers.data) do
+                if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, s.id, LP)
+                    return
+                end
+            end
+        end
+        Window:Notify({Title = "Server Hop", Text = "ไม่พบเซิร์ฟเวอร์อื่นที่ว่าง", Duration = 3})
+    end,
+})
+
+----------------------------------------------------------------------
+-- TAB 4: Settings & Config System
+----------------------------------------------------------------------
+local SettingsTab = Window:AddTab("ตั้งค่า (Settings)", "settings")
+
+local themeOptions = {}
+for name in pairs(VantixUI.Themes) do
+    table.insert(themeOptions, name)
+end
+table.sort(themeOptions)
+
+SettingsTab:AddDropdown({
+    Title    = "ธีมหน้าต่าง (UI Theme)",
+    Icon     = "swatch-book",
+    Options  = themeOptions,
+    Default  = Window:GetTheme(),
+    Callback = function(selected)
+        Window:SetTheme(selected)
+    end,
+})
+
+SettingsTab:AddDropdown({
+    Title    = "สีสันไฮไลท์ (Accent Color)",
+    Icon     = "droplet",
+    Options  = {"Cyan", "White", "Blue", "Red", "Green", "Purple"},
+    Default  = "White",
+    Callback = function(selected)
+        local colors = {
+            Cyan   = Color3.fromRGB(0, 180, 255),
+            White  = Color3.fromRGB(255, 255, 255),
+            Blue   = Color3.fromRGB(64, 156, 255),
+            Red    = Color3.fromRGB(230, 70, 70),
+            Green  = Color3.fromRGB(80, 210, 120),
+            Purple = Color3.fromRGB(170, 110, 240),
+        }
+        if colors[selected] then
+            VantixUI:SetAccentColor(colors[selected])
+        end
+    end,
+})
+
+SettingsTab:AddSeparator()
+
+SettingsTab:AddToggleKey({
+    Title    = "ปุ่มเปิด/ปิดหน้าต่าง (Toggle UI Key)",
+    Subtitle = "กดปุ่มที่ตั้งไว้เพื่อซ่อนหรือแสดงหน้าต่างเมนู",
+    Icon     = "keyboard",
+})
+
+local hideKeybind = SettingsTab:AddKeybind({
+    Title    = "ปุ่มลัดซ่อนเมนู (Hide GUI Keybind)",
+    Subtitle = "ปุ่ม Insert หรือ RightControl จะซ่อนหน้าต่างทันที",
+    Icon     = "keyboard",
+    Default  = Enum.KeyCode.Insert,
+    Callback = function()
+        local sg = Window.Gui
+        if sg then sg.Enabled = not sg.Enabled end
+    end,
+})
+
+SettingsTab:AddSeparator()
+SettingsTab:AddLabel("ระบบบันทึกการตั้งค่า (Configuration System)", "save")
+
+Window.ConfigManager:SetFolder("Kraken_VoxelWars")
+
+local configNameBox = SettingsTab:AddTextBox({
+    Title       = "ชื่อโปรไฟล์ตั้งค่า (Config Profile Name)",
+    Icon        = "file-text",
+    Placeholder = "พิมพ์ชื่อโปรไฟล์...",
+    Default     = Flags.ConfigName,
+    Callback    = function(text, entered)
+        if entered then Flags.ConfigName = text end
+    end,
+})
+
+local function registerConfig(name)
+    local cfg = Window.ConfigManager:CreateConfig(name)
+    cfg:RegisterElement("SilentAim",       silentAimToggle)
+    cfg:RegisterElement("HitMode",         hitModeDropdown)
+    cfg:RegisterElement("AimPriority",     aimPriorityDropdown)
+    cfg:RegisterElement("TargetFilter",    targetFilterDropdown)
+    cfg:RegisterElement("VisibleCheck",    wallCheckToggle)
+    cfg:RegisterElement("HitChance",       hitChanceSlider)
+    cfg:RegisterElement("ShowFov",         showFovToggle)
+    cfg:RegisterElement("FovRadius",       fovRadiusSlider)
+    cfg:RegisterElement("FovColor",        fovColorPicker)
+    cfg:RegisterElement("ESPEnabled",      espMasterToggle)
+    cfg:RegisterElement("ChamsEnabled",    chamsToggle)
+    cfg:RegisterElement("ESPElements",     espElementsDropdown)
+    cfg:RegisterElement("MaxDistance",     espMaxDistSlider)
+    cfg:RegisterElement("EnemyColor",      enemyColorPicker)
+    cfg:RegisterElement("BotColor",        botColorPicker)
+    cfg:RegisterElement("ShowNamesPast180", showNamesPast180Toggle)
+    cfg:RegisterElement("ChamsTransparency", chamsTransSlider)
+    cfg:RegisterElement("Fullbright",      fullbrightToggle)
+    cfg:RegisterElement("RemoveFog",       removeFogToggle)
+    cfg:RegisterElement("AntiAfk",         antiAfkToggle)
+    cfg:RegisterElement("MaskName",        maskNameToggle)
+    return cfg
+end
+
+local savedConfigsDropdown = SettingsTab:AddDropdown({
+    Title    = "โปรไฟล์ที่บันทึกไว้ (Saved Configs)",
+    Icon     = "folder",
+    Options  = Window.ConfigManager:GetConfigs(),
+})
+
+SettingsTab:AddButton({
+    Title    = "บันทึกการตั้งค่า (Save Configuration)",
+    Icon     = "save",
+    Text     = "บันทึก (Save)",
+    Callback = function()
+        local name = configNameBox:Get()
+        if name and name ~= "" then
+            registerConfig(name):Save()
+            savedConfigsDropdown:SetOptions(Window.ConfigManager:GetConfigs())
+            Window:Notify({Title = "บันทึกสำเร็จ", Text = "บันทึกโปรไฟล์: " .. name, Duration = 2})
+        end
+    end,
+})
+
+SettingsTab:AddButton({
+    Title    = "โหลดการตั้งค่า (Load Configuration)",
+    Icon     = "download",
+    Text     = "โหลด (Load)",
+    Callback = function()
+        local name = savedConfigsDropdown:Get()
+        if name and name ~= "" then
+            configNameBox:Set(name)
+            registerConfig(name):Load()
+            Window:Notify({Title = "โหลดสำเร็จ", Text = "โหลดโปรไฟล์: " .. name, Duration = 2})
+        end
+    end,
+})
+
+SettingsTab:AddButton({
+    Title    = "ลบการตั้งค่า (Delete Configuration)",
+    Icon     = "trash-2",
+    Text     = "ลบ (Delete)",
+    Risky    = "ลบโปรไฟล์การตั้งค่าที่เลือกอย่างถาวร",
+    Callback = function()
+        local name = savedConfigsDropdown:Get()
+        if name and name ~= "" then
+            Window.ConfigManager:DeleteConfig(name)
+            savedConfigsDropdown:SetOptions(Window.ConfigManager:GetConfigs())
+            Window:Notify({Title = "ลบสำเร็จ", Text = "ลบโปรไฟล์: " .. name, Duration = 2})
+        end
+    end,
+})
+
+SettingsTab:AddSeparator()
+
+local function cleanupAll()
+    getgenv()._CURRENT_KRAKEN = nil
+    getgenv()._KRAKEN_TARGET_MODEL = nil
+    getgenv()._KRAKEN_TARGET_POS = nil
+    for _, c in ipairs(Conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(Conns)
+    if fovCircle then pcall(function() fovCircle:Remove() end) end
+    if targetDot then pcall(function() targetDot:Remove() end) end
+    for _, entry in pairs(ESPCache) do
+        removeESPEntry(entry)
+    end
+    ESPCache = {}
+    TrackedEntityHealth = {}
+    if type(cleardrawcache) == "function" then
+        pcall(cleardrawcache)
+    end
+    applyFullbright(false)
+    applyRemoveFog(false)
+    pcall(function() Window:Destroy() end)
+end
+
+getgenv()._KRAKEN_CLEANUP = cleanupAll
+
+SettingsTab:AddButton({
+    Title    = "ปิดการทำงานสคริปต์ (Unload Script)",
+    Icon     = "log-out",
+    Text     = "ปิดสคริปต์ (Unload)",
+    Callback = cleanupAll,
+})
+
+-- Hotkey: Toggle GUI visibility (RightControl or Insert)
+trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
+    if not gpe and (input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert) then
+        pcall(function()
+            if Window and type(Window.Toggle) == "function" then
+                Window:Toggle()
+            elseif getgenv().VantixUIGui then
+                getgenv().VantixUIGui.Enabled = not getgenv().VantixUIGui.Enabled
+            end
+        end)
+    end
+end))
