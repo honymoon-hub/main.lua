@@ -1,0 +1,1627 @@
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+local StarterGui = game:GetService("StarterGui")
+local VirtualUser = game:GetService("VirtualUser")
+
+local LocalPlayer = Players.LocalPlayer
+
+if game.GameId ~= 10774598960 then
+    LocalPlayer:Kick("Honymoon Hub: this script is for Wings Fight only")
+    return
+end
+
+---@return function  the game's own print when the executor exposes it
+local function RuntimePrint()
+    local ok, renv = pcall(getrenv)
+    return ok and type(renv) == "table" and type(renv.print) == "function" and renv.print or print
+end
+
+local MarioBanner = {
+    Print = RuntimePrint(),
+    Started = os.clock(),
+    Last = os.clock(),
+    Done = 0,
+    Total = 4,
+}
+
+function MarioBanner.Show()
+    local ok, executor = pcall(identifyexecutor)
+    if not ok or type(executor) ~= "string" then executor = "Unknown" end
+    local rule = string.rep("=", 54)
+    MarioBanner.Print(table.concat({
+        "",
+        [[
+                                                                        -+#*-@*-   #%--+%#-
+                                        --++**%%%%%%%%%%%%%%***+--    +#%*+ -+*%%% #*-++*@-
+                                  -+*%%%%%%%****+++++++++++***%%%%%%*+*#%*+-+*%%#*-##-+*@%
+                             -+*%%%%**++---------+++++++++++----++++*%%%%#@*+@*-  #%- -+*#%-
+                          +*%%%*+-------++++++++++++++++++++++++++++--++*%#@#@- -@%- ---++%%%*
+                      -+%%%+--   --+++++++++++++++++++++++++++++++++++++--++%#@##%- -++-+***-
+                    +%#%*-    ---++++++++****%%%%%%%%%%%%%%%*****+++++++++++--*@+ --++--++*%%%
+                 -*##*+-  ------++++***%%%%***+++----------+++***%%***+++++++++*#%*--++-++++%%%
+               -*#%*+--------+++**%%%%*++--                     ---+*****++++++++*%#*+--**%*
+             -*#%++---+++++++**%%%*+--                                -++*%**++++-++%#%*
+            *#%++++++++++++*%%%*+-                            ---- --    --+*%*+++++++*##*
+          +##++++++++++++*%%*+-                -          ----    ----       -*%%*++++++*%#
+         %@*-+++++++++**%%*-   -+*************-  -     ------ -+**%%%%%*****+- -+%%++++++++%#
+       -##+-+++++++++*%%*-    *%*++-----+++++%#*--     ----- +%*+----+++++**%#*  -+%*+++++++
+      -@%-+++++++++**%*-     %#+     -----+++*%@+---     ----#%+-  ----++++++*@%-- -*%+++++++
+     +@*---+++++++*%%+      +#*- -------+++++*%@*--       - -#*+----+++++++++*%@+--  +%*++++++
+    +@*-- -++++++*%%-     - %%+--------++++++*%@+--         -#*+--++++++++++++*#%-- - +%*++++++
+   -@*-- --+++++*%*-     - +#*------+++++++++*%@*------------#*++-++++++++++++*%@+-- - -%*++++++
+   ##-- --+++++*%*-      - %%+----+++++++++++*%@+-          -#*++-++++++++++++**#%-- ----%*++++++
+  *@-+--++++++*%%-      - +#*--+-++++++++++++*%@%**+++++++++*#*++-+++++++++++++*%#+--  --+%+++++++
+ -@*++-++++++*%%-       - %%+--++++++++++++++****************+----+++++++++++++**#*--   --*%++++++
+ %#-+--++++++*#+       - +#*--+++++++++++++++++------------------+++++++++++++++*%#+--   --%++++++
+-@*++-++++++*%%-       - %%+--++++++++++++++++++++++++++++++++++++++++++++++++++**@*-- - --**++++++
+*@+++-++++++*%+       - -#*--++++++++++++++++++++++++++++++++++++++++++++++++++++*%#---   -+%+++++++
+##-++-++++++*%-       - %#+--++++++++++++++++++++++++++++++++++++++++++++++++++++**@*--   --%+++++++
+@%-+++++++++*%-        -#*--++++++++++++++++++++++++++++++++++++++++++++++++++++++*##---  --**+++++++
+@%++++++++++*%-      - *#+--+++++++++++++++*%******************%%+++++++++++++++++**@+-- ---**+++++++
+@%++++++++++*%-       -#%- -++++++++++++++*%%%%%%%%***%%%%%%%%%%**++++++++++++++++**#%------*+-+++++++
+@%+*++++++++*%-       +#+--+++++++++++++++*%%%@################***+-+++++++++++++++*%#+-- --%+-+++++++
+%#+*+++++++++%+     - %%+--++++++++++++++**%*##+*++++++++++++*@***+-+++++++++++++++**#%----+*--+++++++
++@+++++++++++**      -#*--+++++++++++++++***%@*++-------------%%++++++++++++++++++++*%#++--*+--+++++++
+-@%+*+++++++++%-     *#+--+++++++++++++++***%@++-           - *%++++++++++++++++++++**#*+-+%--+++++++
+ *@+*+++++++++*%-    %%++++++++++++++++++***##++-           - +#*+++++++++++++++++****#%++%+--++++++
+ -@%+*+++++++++**    *#**%*****+++++++++****@%++---------------#*+++++++++++*****%%%%%#%+%+--+++++++
+  +@*+*+++++++++%*-   *###%%%%%%%**********%@*--               *%+++++****%%%%%%%%%###%+%*  -+++++++
+   %@+**+++++++++**-    +*%%##%%%%%%%%%###%#@***+**********++++*@%*%%%%%%%%%%%%#%%%*+-+%*- -+++++++
+    ##+**++++++***#%***+  -+*%####%%%*******+++****++++++***++*+******%%%%##@#%*+-  +*%%++**++++++
+    -##+**+****+++++***#%***+++++++--**%%%%%++%%%%%%%**%%%%%%*++%%%%%%%****+-+*****##*----+*%%%***
+      ##*%#*+------*%*+-----+**%**####--- -#@@%-   -#@@* ---+@#@*------++*%%%+----+++**------+%#%##
+    -+*@#%++------+%+------*@+-   -@@#     *@@+     #@@+    -@@@-    ---   -*@*-+++-++**----++**%@%*
+  -*%%*++*+++-----+*++-----+@*     %%%-    +@@+    -#@@+    -@@#     *#%    -@#-++++++*+---++***%*+**
+  %@+--++**+++-----**+------#@-            -@@* -   %@@-    +@@%          -+@@*-+++++**----++**%**+
+  -##%++++**++-----+*+------*@*     --+-   -#@#   - -+- --  %@@* -  -%%-   -#@+-+++++*+---++*+%**+++
+    +##*++***++----+**+------##- -- *@@-    *@@#-         -%@@@-    -*%- -  +@*-++++**----+*+*%**+
+      +@#*+*%+++----+%+------*@+    -@@%+++*#@%#@#%*****%#@@%#@+---        +@@+-++++%+---++**%***##
+      +@*-++**++----+**+------#@%%%%#@%#####%*--+*%%####%%*+-+%#######%%%##@#+-++++**----+*+%**++@
+     +@*--++**+++**%%%%+-------*%%%**++++++++************+***+++++****%%%**+----+++%#%%**+++%*++
+     @%---+++***#@#@@@@+-+++++***%%%%##############################%%%%%****+++++++%@@@#@#*%**+
+    *@------++**%%%@%%@#%%%#####%%%%****+++++++++---------+++++++******%%%%####%###@%%@%%%**++
+    %@--++*%%###%%*+  -*#@@#%*****+++++++++++++++++++++++++++++++++++++++****%##@%+-  +*%%####%*
+    -%####%%*+--         -*%#@#%**++++++++++++++++++++++++++++++++++++***%%###%+-         --+*%####%-
+      -+--                  -+*%###%%******++++++++++++++++++++*****%%####%*+                   ----
+                                --+*%%####%%%%*************%%%%%####%%*+--
+                                      --+**%%################%%**+--
+]],
+    Title = [[
+ _   _   ___   _   _ __   __ __  __   ___    ___   _   _    _   _  _   _  ____  
+| | | | / _ \ | \ | |\ \ / /|  \/  | / _ \  / _ \ | \ | |  | | | || | | || __ ) 
+| |_| || | | ||  \| | \ V / | |\/| || | | || | | ||  \| |  | |_| || | | ||  _ \ 
+|  _  || |_| || |\  |  | |  | |  | || |_| || |_| || |\  |  |  _  || |_| || |_) |
+|_| |_| \___/ |_| \_|  |_|  |_|  |_| \___/  \___/ |_| \_|  |_| |_| \___/ |____/
+]],
+        rule,
+        "   WINGS FIGHT  //  by xDSpyZ  //  discord.gg/jA2qruQZN2",
+        "   executor: " .. executor .. "   //   player: " .. LocalPlayer.Name,
+        rule,
+    }, "\n"))
+end
+
+---@param label string  what just finished loading
+function MarioBanner.Step(label)
+    local now = os.clock()
+    MarioBanner.Done = math.min(MarioBanner.Done + 1, MarioBanner.Total)
+    local filled = math.floor(MarioBanner.Done / MarioBanner.Total * 20 + 0.5)
+    MarioBanner.Print(string.format("[Honymoon Hub] [%s] %3d%%  %-24s +%dms",
+        string.rep("#", filled) .. string.rep(".", 20 - filled),
+        math.floor(MarioBanner.Done / MarioBanner.Total * 100), label, math.floor((now - MarioBanner.Last) * 1000)))
+    MarioBanner.Last = now
+end
+
+function MarioBanner.Ready()
+    local rule = string.rep("=", 54)
+    MarioBanner.Print(table.concat({
+        rule,
+        string.format("   >> READY in %dms", math.floor((os.clock() - MarioBanner.Started) * 1000)),
+        rule,
+    }, "\n"))
+end
+
+pcall(MarioBanner.Show)
+pcall(MarioBanner.Step, "Core")
+
+local environment = getgenv and getgenv() or _G
+if environment.WingsFightUnload then pcall(environment.WingsFightUnload) end
+
+if not LPH_OBFUSCATED then
+    local function Passthrough(fn) return fn end
+    LPH_JIT, LPH_JIT_MAX, LPH_NO_VIRTUALIZE = Passthrough, Passthrough, Passthrough
+end
+
+local vector2New = Vector2.new
+local cframeLookAt = CFrame.lookAt
+local osClock = os.clock
+
+local Library, T
+
+local xDTaraZ = setmetatable({}, {
+    __newindex = function(self, key, value)
+        rawset(self, key, type(value) == "function" and LPH_JIT(value) or value)
+    end,
+})
+
+xDTaraZ.Config = {
+    UiSource = "https://raw.githubusercontent.com/honymoon-hub/main.lua/refs/heads/main/honymoonhubUi",
+    Discord = "https://discord.gg/jA2qruQZN2",
+    UpdateLog = {
+        { "2026-12-05", "Added Silent Aim (Paljba.MagnetNisana hook) & Auto Evade\nFlight Aimbot (with velocity lead prediction), Auto Fire & Triggerbot\nNo Overheat / No Jam, Aim Magnet Boost, Speed Boost\nAuto Collect Powerups & Rings, Plane & Ship ESP\nFullbright, Custom FOV, Fake Name, Anti AFK" },
+    },
+    SaveFolder = "Wings Fight",
+    StatusInterval = 1,
+    AimRenderPriority = Enum.RenderPriority.Camera.Value + 2,
+    BulletSpeed = 1400,
+    AlertTries = 20,
+    AlertGap = 0.5,
+    MaxFails = 5,
+    FailWindow = 10,
+    StickySlack = 1.5,
+    FovColors = {
+        Aimbot = Color3.fromRGB(232, 160, 76),
+        Silent = Color3.fromRGB(110, 170, 255),
+    },
+    FovLayer = 50,
+}
+
+xDTaraZ.State = {
+    Alive = true,
+    Connections = {},
+    Halted = {},
+    Notices = {},
+    AimTarget = nil,
+    AimPart = nil,
+    SilentTarget = nil,
+    SilentPart = nil,
+    ChaseTarget = nil,
+    ChasePart = nil,
+    FovCircles = {},
+    ChaseDraw = nil,
+    LightSaved = nil,
+    PaljbaSaved = nil,
+    MagnetHooked = false,
+    OrigMagnet = nil,
+    OrigNoviMetak = nil,
+    OrigSnop = nil,
+    FovBound = false,
+    AutoFiring = false,
+    Evading = false,
+    EvadeThreat = nil,
+    LastHpSum = nil,
+    LastHitAt = 0,
+}
+
+xDTaraZ.Options = {
+    Aimbot = false,
+    AimbotSmooth = 1,
+    AimbotFilter = "All",
+    AimbotPriority = "Crosshair",
+    AimbotFov = 200,
+    AimbotShowFov = false,
+    AimbotLead = true,
+    AimbotSticky = true,
+    AimbotMaxDistance = 2500,
+    SilentAim = false,
+    SilentHitChance = 100,
+    SilentFilter = "All",
+    SilentPriority = "Crosshair",
+    SilentFov = 500,
+    SilentShowFov = false,
+    SilentIgnoreFov = false,
+    SilentAutoRange = true,
+    SilentLead = true,
+    SilentMaxDistance = 2500,
+    AutoFire = false,
+    AutoSecondary = false,
+    AutoChase360 = false,
+    ChaseSmooth = 1,
+    ShowChaseIndicator = true,
+    AutoEvade = false,
+    EvadeMode = "Break & Jink",
+    EvadeRange = 900,
+    EvadeSpeed = 260,
+    EvadeOnHit = true,
+    NoOverheat = false,
+    AimMagnetBoost = false,
+    AimMagnetMultiplier = 3,
+    PlaneSpeedBoost = false,
+    PlaneSpeedValue = 220,
+    AutoCollectPowerups = false,
+    PowerupFilter = "All",
+    Fullbright = false,
+    CameraFov = false,
+    CameraFovValue = 100,
+    AntiAfk = false,
+    FakeName = false,
+    FakeNameText = "MarioUser",
+}
+
+xDTaraZ.Util = {}
+
+function xDTaraZ.Util.HttpGet(url)
+    local ok, body = pcall(game.HttpGet, game, url)
+    if ok and type(body) == "string" then return body end
+    local requester = request or http_request or (syn and syn.request) or (http and http.request)
+    if not requester then return nil, "no http function" end
+    local sent, reply = pcall(requester, { Url = url, Method = "GET" })
+    if not sent or type(reply) ~= "table" then return nil, tostring(reply) end
+    if reply.StatusCode ~= 200 or type(reply.Body) ~= "string" then return nil, "HTTP " .. tostring(reply.StatusCode) end
+    return reply.Body
+end
+
+function xDTaraZ.Util.Alert(text, detail)
+    warn("[WingsFight]", text, detail or "")
+    task.spawn(function()
+        for _ = 1, xDTaraZ.Config.AlertTries do
+            local shown = pcall(StarterGui.SetCore, StarterGui, "SendNotification", { Title = "Honymoon Hub", Text = text, Duration = 8 })
+            if shown then return end
+            task.wait(xDTaraZ.Config.AlertGap)
+        end
+    end)
+end
+
+function xDTaraZ.Util.Try(label, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[WingsFight] " .. label .. ":", err) end
+    return ok
+end
+
+function xDTaraZ.Util.LoadLibrary(url)
+    local source, why = xDTaraZ.Util.HttpGet(url)
+    if not source or not source:sub(-64):find("return%s+Library%s*$") then
+        xDTaraZ.Util.Alert("Could not download the menu. Check your connection and run it again.", why)
+        return nil
+    end
+    local chunk, compileErr = loadstring(source)
+    if not chunk then
+        xDTaraZ.Util.Alert("The menu failed to compile on this executor.", compileErr)
+        return nil
+    end
+    local ok, lib = pcall(chunk)
+    if not ok or type(lib) ~= "table" then
+        xDTaraZ.Util.Alert("The menu failed to initialize on this executor.", lib)
+        return nil
+    end
+    return lib
+end
+
+function xDTaraZ.Util.Copy(text)
+    local copy = setclipboard or toclipboard
+    if not copy then return false end
+    return (pcall(copy, text))
+end
+
+function xDTaraZ:Connect(signal, fn)
+    local conn = signal:Connect(fn)
+    self.State.Connections[#self.State.Connections + 1] = conn
+    return conn
+end
+
+function xDTaraZ.Util.IsKeyActive(keyIdx, fallbackMode)
+    local picker = Library and Library.Options and Library.Options[keyIdx]
+    if not picker then return true end
+    local mode = picker.Mode or fallbackMode or "Toggle"
+    if mode == "Always" then return true end
+    local key = picker.Value
+    if not key or key == "None" then return true end
+    if type(picker.GetState) == "function" then
+        local ok, active = pcall(picker.GetState, picker)
+        if ok then return active end
+    end
+    if typeof(key) == "EnumItem" then
+        if key.EnumType == Enum.KeyCode then return UserInputService:IsKeyDown(key) end
+        if key.EnumType == Enum.UserInputType then return UserInputService:IsMouseButtonPressed(key) end
+    elseif type(key) == "string" and Enum.KeyCode[key] then
+        return UserInputService:IsKeyDown(Enum.KeyCode[key])
+    end
+    return true
+end
+
+xDTaraZ.GameLib = {}
+
+function xDTaraZ.GameLib.Load()
+    local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+    local klijent = ps and ps:FindFirstChild("Klijent")
+    if not klijent then return end
+    for _, name in ipairs({ "Paljba", "Kontrole" }) do
+        local mod = klijent:FindFirstChild(name)
+        if mod and mod:IsA("ModuleScript") then
+            local ok, res = pcall(require, mod)
+            if ok and type(res) == "table" then
+                xDTaraZ.GameLib[name] = res
+            end
+        end
+    end
+end
+
+xDTaraZ.Player = {}
+
+function xDTaraZ.Player.MyPlane()
+    local avioni = Workspace:FindFirstChild("Avioni")
+    if not avioni then return nil end
+    local plane = avioni:FindFirstChild("Avion_" .. LocalPlayer.UserId)
+    if not plane or plane:GetAttribute("PilotMrtav") or plane:GetAttribute("Uklanja") then
+        return nil
+    end
+    return plane
+end
+
+function xDTaraZ.Player.MyRoot()
+    local plane = xDTaraZ.Player.MyPlane()
+    if not plane then return nil end
+    return plane:FindFirstChild("Koren") or plane.PrimaryPart
+end
+
+xDTaraZ.Target = {}
+
+function xDTaraZ.Target.IsShip(model)
+    return model:GetAttribute("Brod") == true
+end
+
+function xDTaraZ.Target.GetRoot(model)
+    local root = model:FindFirstChild("Koren") or model.PrimaryPart or model:FindFirstChild("Sekcija_Kokpit") or model:FindFirstChild("Sekcija_Trup")
+    if root and root:IsA("BasePart") then return root end
+    return model:FindFirstChildWhichIsA("BasePart")
+end
+
+function xDTaraZ.Target.GetHealth(model)
+    local hp = model:GetAttribute("HP_Trup")
+    if type(hp) == "number" then return math.clamp(hp * 100, 0, 100) end
+    return 100
+end
+
+function xDTaraZ.Target.IsAlive(model)
+    if not model or not model.Parent then return false end
+    if model:GetAttribute("Uklanja") or model:GetAttribute("PilotMrtav") or model:GetAttribute("Tone") then
+        return false
+    end
+    local hp = model:GetAttribute("HP_Trup")
+    if type(hp) == "number" and hp <= 0 then return false end
+    return xDTaraZ.Target.GetRoot(model) ~= nil
+end
+
+function xDTaraZ.Target.DisplayName(model)
+    local pilot = model:GetAttribute("Pilot")
+    local name = model:GetAttribute("Ime") or model:GetAttribute("Klasa")
+    if pilot and name then
+        return tostring(pilot) .. " [" .. tostring(name) .. "]"
+    end
+    return tostring(pilot or model.Name)
+end
+
+function xDTaraZ.Target.MatchesFilter(model, filter)
+    if filter == "All" then return true end
+    local isShip = xDTaraZ.Target.IsShip(model)
+    if filter == "Ships Only" then return isShip end
+    if isShip then return false end
+    local isBot = model:GetAttribute("Bot") == true
+    if filter == "Bots Only" then return isBot end
+    if filter == "Players Only" then return not isBot end
+    return true
+end
+
+function xDTaraZ.Target.Candidates(filter)
+    local list = {}
+    local myName = "Avion_" .. LocalPlayer.UserId
+    local avioni = Workspace:FindFirstChild("Avioni")
+    if avioni and filter ~= "Ships Only" then
+        for _, m in ipairs(avioni:GetChildren()) do
+            if m.Name ~= myName and m:GetAttribute("Vlasnik") ~= LocalPlayer.UserId then
+                if xDTaraZ.Target.IsAlive(m) and xDTaraZ.Target.MatchesFilter(m, filter) then
+                    list[#list + 1] = m
+                end
+            end
+        end
+    end
+    local brodovi = Workspace:FindFirstChild("Brodovi")
+    if brodovi and (filter == "All" or filter == "Ships Only") then
+        for _, m in ipairs(brodovi:GetChildren()) do
+            if xDTaraZ.Target.IsAlive(m) then
+                list[#list + 1] = m
+            end
+        end
+    end
+    return list
+end
+
+function xDTaraZ.Target.PredictPosition(model, part, useLead, bulletSpeed)
+    local pos = part.Position
+    if useLead == false then return pos end
+    local cam = Workspace.CurrentCamera
+    local myRoot = xDTaraZ.Player.MyRoot()
+    local origin = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
+    if not origin then return pos end
+    local vel = part.AssemblyLinearVelocity
+    if vel.Magnitude < 1 then return pos end
+    local dist = (pos - origin).Magnitude
+    local spd = (type(bulletSpeed) == "number" and bulletSpeed > 0) and bulletSpeed or xDTaraZ.Config.BulletSpeed
+    local t = math.clamp(dist / spd, 0, 1.5)
+    return pos + vel * t
+end
+
+function xDTaraZ.Target.Score(model, part, cam, center, priority, fov, maxDist, ignoreFov)
+    local myRoot = xDTaraZ.Player.MyRoot()
+    local origin = myRoot and myRoot.Position or cam.CFrame.Position
+    local offset = part.Position - origin
+    local dist = offset.Magnitude
+    if dist > maxDist or dist < 0.01 then return nil end
+    if ignoreFov then
+        local forward = myRoot and myRoot.CFrame.LookVector or cam.CFrame.LookVector
+        if forward:Dot(offset.Unit) < 0.35 then return nil end
+        if priority == "Lowest HP" then return xDTaraZ.Target.GetHealth(model) * 100 + dist * 0.05 end
+        return dist
+    end
+    local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+    if not onScreen or sp.Z <= 0 then return nil end
+    local screenDist = (vector2New(sp.X, sp.Y) - center).Magnitude
+    if screenDist > fov then return nil end
+    if priority == "Distance" then return dist end
+    if priority == "Lowest HP" then return xDTaraZ.Target.GetHealth(model) * 100 + screenDist * 0.1 end
+    return screenDist
+end
+
+function xDTaraZ.Target.Pick360(filter, priority, maxDist, lockedModel)
+    if lockedModel and xDTaraZ.Target.IsAlive(lockedModel) and xDTaraZ.Target.MatchesFilter(lockedModel, filter) then
+        local lockedRoot = xDTaraZ.Target.GetRoot(lockedModel)
+        if lockedRoot then
+            local myRoot = xDTaraZ.Player.MyRoot()
+            local origin = myRoot and myRoot.Position or (Workspace.CurrentCamera and Workspace.CurrentCamera.CFrame.Position)
+            if origin and (lockedRoot.Position - origin).Magnitude <= maxDist then
+                return lockedModel, lockedRoot
+            end
+        end
+    end
+
+    local myRoot = xDTaraZ.Player.MyRoot()
+    local cam = Workspace.CurrentCamera
+    local origin = myRoot and myRoot.Position or (cam and cam.CFrame.Position)
+    if not origin then return nil, nil end
+
+    local bestModel, bestPart, bestScore = nil, nil, math.huge
+    for _, m in ipairs(xDTaraZ.Target.Candidates(filter)) do
+        local root = xDTaraZ.Target.GetRoot(m)
+        if not root then continue end
+        local dist = (root.Position - origin).Magnitude
+        if dist <= maxDist then
+            local score = priority == "Lowest HP" and (xDTaraZ.Target.GetHealth(m) * 100 + dist * 0.05) or dist
+            if score < bestScore then
+                bestModel, bestPart, bestScore = m, root, score
+            end
+        end
+    end
+    return bestModel, bestPart
+end
+
+function xDTaraZ.Target.Pick(filter, priority, fov, maxDist, stickyModel, ignoreFov)
+    local cam = Workspace.CurrentCamera
+    if not cam then return nil, nil end
+    local vp = cam.ViewportSize
+    local center = vector2New(vp.X * 0.5, vp.Y * 0.5)
+
+    local bestModel, bestPart, bestScore = nil, nil, math.huge
+    for _, m in ipairs(xDTaraZ.Target.Candidates(filter)) do
+        local root = xDTaraZ.Target.GetRoot(m)
+        if not root then continue end
+        local score = xDTaraZ.Target.Score(m, root, cam, center, priority, fov, maxDist, ignoreFov)
+        if score and score < bestScore then
+            bestModel, bestPart, bestScore = m, root, score
+        end
+    end
+
+    if stickyModel and xDTaraZ.Options.AimbotSticky and xDTaraZ.Target.IsAlive(stickyModel) and xDTaraZ.Target.MatchesFilter(stickyModel, filter) then
+        local stickyRoot = xDTaraZ.Target.GetRoot(stickyModel)
+        if stickyRoot then
+            local stickyScore = xDTaraZ.Target.Score(stickyModel, stickyRoot, cam, center, priority, fov * xDTaraZ.Config.StickySlack, maxDist, ignoreFov)
+            if stickyScore and (not bestScore or stickyScore <= bestScore * xDTaraZ.Config.StickySlack) then
+                return stickyModel, stickyRoot
+            end
+        end
+    end
+
+    return bestModel, bestPart
+end
+
+xDTaraZ.Combat = {}
+
+function xDTaraZ.Combat.EnsureFov(name, color)
+    if xDTaraZ.State.FovCircles[name] then return xDTaraZ.State.FovCircles[name] end
+    if type(Drawing) ~= "table" and not Drawing then return nil end
+    local ok, circle = pcall(Drawing.new, "Circle")
+    if not ok or not circle then return nil end
+    circle.Thickness = 1.5
+    circle.NumSides = 64
+    circle.Filled = false
+    circle.Color = color
+    circle.ZIndex = xDTaraZ.Config.FovLayer
+    circle.Visible = false
+    xDTaraZ.State.FovCircles[name] = circle
+    return circle
+end
+
+function xDTaraZ.Combat.UpdateFov(name, show, radius, center, color)
+    local circle = xDTaraZ.State.FovCircles[name]
+    if not circle and show then
+        circle = xDTaraZ.Combat.EnsureFov(name, color)
+    end
+    if not circle then return end
+    circle.Position = center
+    circle.Radius = radius
+    circle.Visible = show == true
+end
+
+function xDTaraZ.Combat.SilentAimDir(origin, bulletSpeed)
+    local o = xDTaraZ.Options
+    if not (xDTaraZ.State.Alive and o.SilentAim) then
+        return nil
+    end
+    local picker = Library and Library.Options and Library.Options.SilentKey
+    if picker and picker.Value and picker.Value ~= "None" and not xDTaraZ.Util.IsKeyActive("SilentKey", "Toggle") then
+        return nil
+    end
+    local model, part = xDTaraZ.State.SilentTarget, xDTaraZ.State.SilentPart
+    if not (model and part and xDTaraZ.Target.IsAlive(model)) then
+        return nil
+    end
+    if o.SilentHitChance < 100 and math.random(1, 100) > o.SilentHitChance then
+        return nil
+    end
+    local aimPos = xDTaraZ.Target.PredictPosition(model, part, o.SilentLead, bulletSpeed)
+    local src = typeof(origin) == "Vector3" and origin or (xDTaraZ.Player.MyRoot() and xDTaraZ.Player.MyRoot().Position)
+    if src and (aimPos - src).Magnitude > 0.01 then
+        return (aimPos - src).Unit, aimPos
+    end
+    return nil
+end
+
+function xDTaraZ.Combat.InstallSilentHook()
+    if xDTaraZ.State.MagnetHooked then return end
+    local paljba = xDTaraZ.GameLib.Paljba
+    if not paljba then return end
+
+    if type(paljba.Azuriraj) == "function" and debug and debug.getupvalue and debug.setupvalue then
+        local origNoviMetak = debug.getupvalue(paljba.Azuriraj, 16)
+        if type(origNoviMetak) == "function" then
+            xDTaraZ.State.OrigNoviMetak = origNoviMetak
+            debug.setupvalue(paljba.Azuriraj, 16, function(pos, vel, def, grupa, moj, p)
+                if moj and typeof(pos) == "Vector3" and typeof(vel) == "Vector3" and vel.Magnitude > 0.1 then
+                    local silentDir = xDTaraZ.Combat.SilentAimDir(pos, vel.Magnitude)
+                    if silentDir then
+                        vel = silentDir * vel.Magnitude
+                    end
+                end
+                return origNoviMetak(pos, vel, def, grupa, moj, p)
+            end)
+        end
+
+        local origSnop = debug.getupvalue(paljba.Azuriraj, 8)
+        if type(origSnop) == "function" then
+            xDTaraZ.State.OrigSnop = origSnop
+            debug.setupvalue(paljba.Azuriraj, 8, function(pos, dir, def, grupa, a5, a6)
+                if typeof(pos) == "Vector3" and typeof(dir) == "Vector3" then
+                    local silentDir = xDTaraZ.Combat.SilentAimDir(pos)
+                    if silentDir then
+                        dir = silentDir
+                    end
+                end
+                return origSnop(pos, dir, def, grupa, a5, a6)
+            end)
+        end
+    end
+
+    if type(paljba.MagnetNisana) == "function" then
+        xDTaraZ.State.OrigMagnet = paljba.MagnetNisana
+        local function HookedMagnet(...)
+            local ret = xDTaraZ.State.OrigMagnet(...)
+            local args = table.pack(...)
+            local origin = typeof(args[1]) == "Vector3" and args[1] or (typeof(args[2]) == "Vector3" and args[2])
+            local silentDir, aimPos = xDTaraZ.Combat.SilentAimDir(origin)
+            if silentDir and typeof(ret) == "Vector3" then
+                return ret.Magnitude <= 1.05 and silentDir or aimPos
+            end
+            return ret
+        end
+        if type(hookfunction) == "function" then
+            xDTaraZ.State.OrigMagnet = hookfunction(paljba.MagnetNisana, HookedMagnet)
+        else
+            paljba.MagnetNisana = HookedMagnet
+        end
+    end
+
+    xDTaraZ.State.MagnetHooked = true
+end
+
+function xDTaraZ.Combat.EnsureChaseDraw()
+    if xDTaraZ.State.ChaseDraw then return xDTaraZ.State.ChaseDraw end
+    if type(Drawing) ~= "table" and not Drawing then return nil end
+    local okBox, box = pcall(Drawing.new, "Square")
+    local okLine, line = pcall(Drawing.new, "Line")
+    local okGuide, guide = pcall(Drawing.new, "Circle")
+    local okText, label = pcall(Drawing.new, "Text")
+    if not (okBox and okLine and okGuide and okText and box and line and guide and label) then return nil end
+
+    box.Thickness = 1.5
+    box.Filled = false
+    box.ZIndex = 60
+    box.Visible = false
+
+    line.Thickness = 1.5
+    line.ZIndex = 59
+    line.Visible = false
+
+    guide.Thickness = 2
+    guide.NumSides = 36
+    guide.Filled = false
+    guide.ZIndex = 61
+    guide.Visible = false
+
+    label.Size = 15
+    label.Center = true
+    label.Outline = true
+    label.ZIndex = 62
+    label.Visible = false
+
+    xDTaraZ.State.ChaseDraw = { Box = box, Line = line, Guide = guide, Text = label }
+    return xDTaraZ.State.ChaseDraw
+end
+
+function xDTaraZ.Combat.HideChaseDraw()
+    local d = xDTaraZ.State.ChaseDraw
+    if not d then return end
+    d.Box.Visible = false
+    d.Line.Visible = false
+    d.Guide.Visible = false
+    d.Text.Visible = false
+end
+
+function xDTaraZ.Combat.DrawChase(cam, center, model, part, inDamageCone)
+    if not (xDTaraZ.Options.ShowChaseIndicator and model and part and xDTaraZ.Target.IsAlive(model)) then
+        xDTaraZ.Combat.HideChaseDraw()
+        return
+    end
+    local d = xDTaraZ.Combat.EnsureChaseDraw()
+    if not d then return end
+
+    local vp = cam.ViewportSize
+    local myRoot = xDTaraZ.Player.MyRoot()
+    local origin = myRoot and myRoot.Position or cam.CFrame.Position
+    local dist = math.floor((part.Position - origin).Magnitude)
+    local hp = math.floor(xDTaraZ.Target.GetHealth(model))
+    local color = inDamageCone and Color3.fromRGB(80, 255, 120) or Color3.fromRGB(255, 195, 45)
+
+    local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+    local px, py = sp.X, sp.Y
+    if sp.Z < 0 then
+        px = vp.X - px
+        py = vp.Y - py
+    end
+
+    local pad = 36
+    local clampedX = math.clamp(px, pad, vp.X - pad)
+    local clampedY = math.clamp(py, pad, vp.Y - pad)
+    local isVisible = onScreen and sp.Z > 0 and px >= 0 and px <= vp.X and py >= 0 and py <= vp.Y
+
+    local size = isVisible and math.clamp(4200 / math.max(dist, 80), 22, 64) or 20
+    d.Box.Size = vector2New(size, size)
+    d.Box.Position = vector2New(clampedX - size * 0.5, clampedY - size * 0.5)
+    d.Box.Color = color
+    d.Box.Visible = true
+
+    d.Line.From = center
+    d.Line.To = vector2New(clampedX, clampedY)
+    d.Line.Color = color
+    d.Line.Visible = true
+
+    local leadPos = xDTaraZ.Target.PredictPosition(model, part, true)
+    local lsp, lonScreen = cam:WorldToViewportPoint(leadPos)
+    local gx, gy = lsp.X, lsp.Y
+    if lsp.Z < 0 then
+        gx = vp.X - gx
+        gy = vp.Y - gy
+    end
+    d.Guide.Position = vector2New(math.clamp(gx, pad, vp.X - pad), math.clamp(gy, pad, vp.Y - pad))
+    d.Guide.Radius = math.clamp(size * 0.65, 14, 40)
+    d.Guide.Color = color
+    d.Guide.Visible = true
+
+    local tag = isVisible and "HUNTING" or "TURNING"
+    d.Text.Text = ("[%s] %s | %dm | %d%%"):format(tag, xDTaraZ.Target.DisplayName(model), dist, hp)
+    d.Text.Position = vector2New(clampedX, clampedY + size * 0.5 + 6)
+    d.Text.Color = color
+    d.Text.Visible = true
+end
+
+function xDTaraZ.Combat.Step()
+    if not xDTaraZ.State.Alive then return end
+    local o = xDTaraZ.Options
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local vp = cam.ViewportSize
+    local center = vector2New(vp.X * 0.5, vp.Y * 0.5)
+    xDTaraZ.Combat.UpdateFov("Aimbot", o.AimbotShowFov, o.AimbotFov, center, xDTaraZ.Config.FovColors.Aimbot)
+    xDTaraZ.Combat.UpdateFov("Silent", o.SilentShowFov, o.SilentFov, center, xDTaraZ.Config.FovColors.Silent)
+
+    local kontrole = xDTaraZ.GameLib.Kontrole
+    local aimOn = o.Aimbot and xDTaraZ.Util.IsKeyActive("AimbotKey", "Hold")
+    if aimOn then
+        local model, part = xDTaraZ.Target.Pick(o.AimbotFilter, o.AimbotPriority, o.AimbotFov, o.AimbotMaxDistance, xDTaraZ.State.AimTarget)
+        xDTaraZ.State.AimTarget = model
+        xDTaraZ.State.AimPart = part
+        if model and part then
+            local aimPos = xDTaraZ.Target.PredictPosition(model, part, o.AimbotLead)
+            local desired = cframeLookAt(cam.CFrame.Position, aimPos)
+            if (o.AimbotSmooth or 1) <= 1 then
+                cam.CFrame = desired
+            else
+                local alpha = math.clamp(1 / o.AimbotSmooth, 0.05, 1)
+                cam.CFrame = cam.CFrame:Lerp(desired, alpha)
+            end
+        end
+    else
+        xDTaraZ.State.AimTarget = nil
+        xDTaraZ.State.AimPart = nil
+    end
+
+    local silentPicker = Library and Library.Options and Library.Options.SilentKey
+    local silentKeyOk = not (silentPicker and silentPicker.Value and silentPicker.Value ~= "None") or xDTaraZ.Util.IsKeyActive("SilentKey", "Toggle")
+    local silentOn = o.SilentAim and silentKeyOk
+
+    local chaseModel, chasePart
+    local chaseReady = false
+    if o.AutoChase360 then
+        chaseModel, chasePart = xDTaraZ.Target.Pick360(o.SilentFilter, o.SilentPriority, o.SilentMaxDistance, xDTaraZ.State.ChaseTarget)
+        xDTaraZ.State.ChaseTarget = chaseModel
+        xDTaraZ.State.ChasePart = chasePart
+        if chaseModel and chasePart and not xDTaraZ.State.Evading then
+            local aimPos = xDTaraZ.Target.PredictPosition(chaseModel, chasePart, o.SilentLead)
+            local desired = cframeLookAt(cam.CFrame.Position, aimPos)
+            if (o.ChaseSmooth or 1) <= 1 then
+                cam.CFrame = desired
+            else
+                local alpha = math.clamp(1 / o.ChaseSmooth, 0.08, 1)
+                cam.CFrame = cam.CFrame:Lerp(desired, alpha)
+            end
+        end
+    else
+        xDTaraZ.State.ChaseTarget = nil
+        xDTaraZ.State.ChasePart = nil
+    end
+
+    if silentOn then
+        if not xDTaraZ.State.MagnetHooked then
+            xDTaraZ.Combat.InstallSilentHook()
+        end
+        local sMaxDist = o.SilentMaxDistance
+        if o.SilentAutoRange and xDTaraZ.GameLib.Paljba and type(xDTaraZ.GameLib.Paljba.Domet) == "function" then
+            local okD, domet = pcall(xDTaraZ.GameLib.Paljba.Domet)
+            if okD and type(domet) == "number" and domet > 50 then
+                sMaxDist = domet
+            end
+        end
+        if chaseModel and chasePart then
+            local myRoot = xDTaraZ.Player.MyRoot()
+            local origin = myRoot and myRoot.Position or cam.CFrame.Position
+            local forward = myRoot and myRoot.CFrame.LookVector or cam.CFrame.LookVector
+            local offset = chasePart.Position - origin
+            if offset.Magnitude <= sMaxDist and offset.Magnitude > 0.01 and forward:Dot(offset.Unit) >= 0.35 then
+                chaseReady = true
+                xDTaraZ.State.SilentTarget = chaseModel
+                xDTaraZ.State.SilentPart = chasePart
+            else
+                local sModel, sPart = xDTaraZ.Target.Pick(o.SilentFilter, o.SilentPriority, o.SilentFov, sMaxDist, xDTaraZ.State.SilentTarget, o.SilentIgnoreFov)
+                xDTaraZ.State.SilentTarget = sModel
+                xDTaraZ.State.SilentPart = sPart
+            end
+        else
+            local sModel, sPart = xDTaraZ.Target.Pick(o.SilentFilter, o.SilentPriority, o.SilentFov, sMaxDist, xDTaraZ.State.SilentTarget, o.SilentIgnoreFov)
+            xDTaraZ.State.SilentTarget = sModel
+            xDTaraZ.State.SilentPart = sPart
+        end
+    else
+        xDTaraZ.State.SilentTarget = nil
+        xDTaraZ.State.SilentPart = nil
+    end
+
+    local drawModel = chaseModel or xDTaraZ.State.SilentTarget or xDTaraZ.State.AimTarget
+    local drawPart = chasePart or xDTaraZ.State.SilentPart or xDTaraZ.State.AimPart
+    xDTaraZ.Combat.DrawChase(cam, center, drawModel, drawPart, chaseReady or (xDTaraZ.State.SilentTarget ~= nil))
+
+    if kontrole and kontrole.aktivno then
+        local fireTarget = xDTaraZ.State.AimTarget or xDTaraZ.State.SilentTarget
+        if not fireTarget and o.AutoFire then
+            fireTarget = xDTaraZ.Target.Pick(o.AimbotFilter, o.AimbotPriority, o.AimbotFov, o.AimbotMaxDistance, nil)
+        end
+        if o.AutoFire and fireTarget then
+            kontrole.pucaPrimarno = true
+            if o.AutoSecondary then
+                kontrole.pucaSekundarno = true
+                kontrole.pucaTercijarno = true
+            end
+            xDTaraZ.State.AutoFiring = true
+        elseif xDTaraZ.State.AutoFiring then
+            kontrole.pucaPrimarno = false
+            kontrole.pucaSekundarno = false
+            kontrole.pucaTercijarno = false
+            xDTaraZ.State.AutoFiring = false
+        end
+    end
+end
+
+function xDTaraZ.Combat.Start()
+    RunService:BindToRenderStep("xDTaraZWingsAim", xDTaraZ.Config.AimRenderPriority, xDTaraZ.Combat.Step)
+end
+
+function xDTaraZ.Combat.Unload()
+    pcall(RunService.UnbindFromRenderStep, RunService, "xDTaraZWingsAim")
+    for _, circle in pairs(xDTaraZ.State.FovCircles) do
+        pcall(function() circle:Remove() end)
+    end
+    table.clear(xDTaraZ.State.FovCircles)
+    if xDTaraZ.State.ChaseDraw then
+        for _, obj in pairs(xDTaraZ.State.ChaseDraw) do
+            pcall(function() obj:Remove() end)
+        end
+        xDTaraZ.State.ChaseDraw = nil
+    end
+    if xDTaraZ.State.MagnetHooked then
+        local paljba = xDTaraZ.GameLib.Paljba
+        if paljba then
+            if xDTaraZ.State.OrigNoviMetak and type(paljba.Azuriraj) == "function" and debug and debug.setupvalue then
+                pcall(debug.setupvalue, paljba.Azuriraj, 16, xDTaraZ.State.OrigNoviMetak)
+                xDTaraZ.State.OrigNoviMetak = nil
+            end
+            if xDTaraZ.State.OrigSnop and type(paljba.Azuriraj) == "function" and debug and debug.setupvalue then
+                pcall(debug.setupvalue, paljba.Azuriraj, 8, xDTaraZ.State.OrigSnop)
+                xDTaraZ.State.OrigSnop = nil
+            end
+            if xDTaraZ.State.OrigMagnet then
+                if type(hookfunction) == "function" then
+                    pcall(hookfunction, paljba.MagnetNisana, xDTaraZ.State.OrigMagnet)
+                else
+                    paljba.MagnetNisana = xDTaraZ.State.OrigMagnet
+                end
+                xDTaraZ.State.OrigMagnet = nil
+            end
+        end
+        xDTaraZ.State.MagnetHooked = false
+    end
+    local kontrole = xDTaraZ.GameLib.Kontrole
+    if kontrole and xDTaraZ.State.AutoFiring then
+        kontrole.pucaPrimarno = false
+        kontrole.pucaSekundarno = false
+        kontrole.pucaTercijarno = false
+        xDTaraZ.State.AutoFiring = false
+    end
+end
+
+xDTaraZ.Evade = {}
+
+function xDTaraZ.Evade.CheckHit(myPlane)
+    local sum = 0
+    for _, attr in ipairs({ "HP_Trup", "HP_Motor", "HP_Kokpit", "HP_KriloL", "HP_KriloR" }) do
+        local v = myPlane:GetAttribute(attr)
+        if type(v) == "number" then sum = sum + v end
+    end
+    local prev = xDTaraZ.State.LastHpSum
+    xDTaraZ.State.LastHpSum = sum
+    if prev and sum < prev - 0.005 then
+        xDTaraZ.State.LastHitAt = osClock()
+    end
+end
+
+function xDTaraZ.Evade.DetectThreat(myPlane, myRoot)
+    local myPos = myRoot.Position
+    local avioni = Workspace:FindFirstChild("Avioni")
+    if not avioni then return nil, nil end
+
+    local range = xDTaraZ.Options.EvadeRange or 900
+    local bestThreat, bestRoot, bestScore = nil, nil, math.huge
+    for _, enemy in ipairs(avioni:GetChildren()) do
+        if enemy == myPlane or enemy:GetAttribute("Vlasnik") == LocalPlayer.UserId then continue end
+        if not xDTaraZ.Target.IsAlive(enemy) then continue end
+        local eRoot = xDTaraZ.Target.GetRoot(enemy)
+        if not eRoot then continue end
+
+        local offset = myPos - eRoot.Position
+        local dist = offset.Magnitude
+        if dist > range or dist < 1 then continue end
+
+        local aimDot = eRoot.CFrame.LookVector:Dot(offset.Unit)
+        local isFiring = enemy:GetAttribute("PucaP") == true
+        local chasing = aimDot > 0.82 or (isFiring and aimDot > 0.65 and dist < range * 0.85)
+        if chasing and dist < bestScore then
+            bestThreat, bestRoot, bestScore = enemy, eRoot, dist
+        end
+    end
+    return bestThreat, bestRoot
+end
+
+function xDTaraZ.Evade.Step(kontrole)
+    if not xDTaraZ.Options.AutoEvade then
+        xDTaraZ.State.Evading = false
+        xDTaraZ.State.EvadeThreat = nil
+        xDTaraZ.State.LastHpSum = nil
+        return false
+    end
+
+    local myPlane = xDTaraZ.Player.MyPlane()
+    local myRoot = xDTaraZ.Player.MyRoot()
+    if not myPlane or not myRoot then
+        xDTaraZ.State.Evading = false
+        xDTaraZ.State.EvadeThreat = nil
+        xDTaraZ.State.LastHpSum = nil
+        return false
+    end
+
+    xDTaraZ.Evade.CheckHit(myPlane)
+    local threat, threatRoot = xDTaraZ.Evade.DetectThreat(myPlane, myRoot)
+    local recentlyHit = xDTaraZ.Options.EvadeOnHit and (osClock() - xDTaraZ.State.LastHitAt) < 1.8
+
+    if not threat and not recentlyHit then
+        xDTaraZ.State.Evading = false
+        xDTaraZ.State.EvadeThreat = nil
+        return false
+    end
+
+    xDTaraZ.State.Evading = true
+    xDTaraZ.State.EvadeThreat = threat and xDTaraZ.Target.DisplayName(threat) or "Incoming Fire"
+
+    local myPos = myRoot.Position
+    local t = osClock()
+    local weave = math.sin(t * 2.2)
+    local side = myRoot.CFrame.RightVector * (weave >= 0 and 1 or -1)
+    if threatRoot then
+        local toThreat = (threatRoot.Position - myPos).Unit
+        local perp = toThreat:Cross(Vector3.new(0, 1, 0))
+        if perp.Magnitude > 0.05 then
+            side = perp.Unit * (weave >= 0 and 1 or -1)
+        end
+    end
+
+    local vert = math.cos(t * 1.8) * 0.45
+    if myPos.Y < 180 then
+        vert = 0.75
+    elseif myPos.Y > 1250 then
+        vert = -0.55
+    end
+
+    local radial = Vector3.new(myPos.X, 0, myPos.Z)
+    local zonePull = radial.Magnitude > 2150 and (-radial.Unit * 0.8) or Vector3.new()
+    local evadeDir = (side + Vector3.new(0, vert, 0) + zonePull).Unit
+
+    if kontrole and kontrole.aktivno then
+        local cur = typeof(kontrole.cilj) == "Vector3" and kontrole.cilj.Magnitude > 0.01 and kontrole.cilj.Unit or myRoot.CFrame.LookVector
+        kontrole.cilj = cur:Lerp(evadeDir, 0.25).Unit
+    end
+
+    if xDTaraZ.Options.EvadeMode == "Break & Jink" then
+        local spd = math.max(140, xDTaraZ.Options.EvadeSpeed or 260)
+        local curVel = myRoot.AssemblyLinearVelocity
+        if curVel.Magnitude < spd then
+            myRoot.AssemblyLinearVelocity = curVel:Lerp(myRoot.CFrame.LookVector * spd, 0.12)
+        end
+    end
+    return true
+end
+
+xDTaraZ.Mods = {}
+
+function xDTaraZ.Mods.StepFast()
+    local o = xDTaraZ.Options
+    local paljba = xDTaraZ.GameLib.Paljba
+    if paljba then
+        if not xDTaraZ.State.PaljbaSaved then
+            xDTaraZ.State.PaljbaSaved = {
+                asistMnozilac = paljba.asistMnozilac,
+                MAGNET_KONUS = paljba.MAGNET_KONUS,
+                MAGNET_BRZINA = paljba.MAGNET_BRZINA,
+            }
+        end
+        if o.NoOverheat then
+            paljba.toplota = 0
+            paljba.zaglavljen = false
+        end
+        if o.AimMagnetBoost then
+            local mul = math.max(1, o.AimMagnetMultiplier or 3)
+            paljba.asistMnozilac = (xDTaraZ.State.PaljbaSaved.asistMnozilac or 1) * mul
+            paljba.MAGNET_KONUS = (xDTaraZ.State.PaljbaSaved.MAGNET_KONUS or 10) * mul
+            paljba.MAGNET_BRZINA = (xDTaraZ.State.PaljbaSaved.MAGNET_BRZINA or 1) * mul
+        else
+            for k, v in pairs(xDTaraZ.State.PaljbaSaved) do
+                paljba[k] = v
+            end
+        end
+    end
+
+    if o.PlaneSpeedBoost then
+        local root = xDTaraZ.Player.MyRoot()
+        if root then
+            local dir = root.CFrame.LookVector
+            local targetSpeed = math.max(80, o.PlaneSpeedValue or 220)
+            local curVel = root.AssemblyLinearVelocity
+            if curVel.Magnitude < targetSpeed then
+                root.AssemblyLinearVelocity = curVel:Lerp(dir * targetSpeed, 0.15)
+            end
+        end
+    end
+end
+
+function xDTaraZ.Mods.RestorePaljba()
+    local paljba = xDTaraZ.GameLib.Paljba
+    local saved = xDTaraZ.State.PaljbaSaved
+    if paljba and saved then
+        for k, v in pairs(saved) do
+            paljba[k] = v
+        end
+    end
+end
+
+function xDTaraZ.Mods.TouchPart(myRoot, targetPart)
+    if type(firetouchinterest) == "function" then
+        pcall(firetouchinterest, myRoot, targetPart, 0)
+        pcall(firetouchinterest, myRoot, targetPart, 1)
+    elseif targetPart:IsA("BasePart") then
+        pcall(function() targetPart.CFrame = myRoot.CFrame end)
+    end
+end
+
+function xDTaraZ.Mods.CollectPowerups()
+    if not xDTaraZ.Options.AutoCollectPowerups then return end
+    local myPlane = xDTaraZ.Player.MyPlane()
+    local myRoot = xDTaraZ.Player.MyRoot()
+    if not myPlane or not myRoot then return end
+
+    local filter = xDTaraZ.Options.PowerupFilter
+    local hp = myPlane:GetAttribute("HP_Trup") or 1
+    local pojacanja = Workspace:FindFirstChild("Pojacanja")
+    if pojacanja then
+        for _, item in ipairs(pojacanja:GetChildren()) do
+            if not item:IsA("BasePart") then continue end
+            local tip = item:GetAttribute("Tip")
+            if filter == "Repair Only (Low HP)" then
+                if tip ~= "popravka" or hp > 0.85 then continue end
+            elseif filter == "Combat Buffs" then
+                if tip == "popravka" then continue end
+            end
+            xDTaraZ.Mods.TouchPart(myRoot, item)
+        end
+    end
+end
+
+xDTaraZ.Esp = { Count = 0 }
+
+function xDTaraZ.Esp.Targets()
+    local list = {}
+    local focus = xDTaraZ.State.AimTarget
+    for _, model in ipairs(xDTaraZ.Target.Candidates("All")) do
+        local root = xDTaraZ.Target.GetRoot(model)
+        if not root then continue end
+        local hp = xDTaraZ.Target.GetHealth(model)
+        list[#list + 1] = {
+            Model = model,
+            Root = root,
+            Name = xDTaraZ.Target.DisplayName(model),
+            Health = hp,
+            MaxHealth = 100,
+            Friendly = false,
+            Color = model == focus and Color3.fromRGB(255, 214, 64) or (xDTaraZ.Target.IsShip(model) and Color3.fromRGB(110, 195, 255) or nil),
+        }
+    end
+    xDTaraZ.Esp.Count = #list
+    return list
+end
+
+xDTaraZ.World = {}
+
+function xDTaraZ.World.Step()
+    local o = xDTaraZ.Options
+    if o.Fullbright then
+        if not xDTaraZ.State.LightSaved then
+            xDTaraZ.State.LightSaved = {
+                Brightness = Lighting.Brightness,
+                ClockTime = Lighting.ClockTime,
+                FogEnd = Lighting.FogEnd,
+                GlobalShadows = Lighting.GlobalShadows,
+                Ambient = Lighting.Ambient,
+                OutdoorAmbient = Lighting.OutdoorAmbient,
+            }
+        end
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.Ambient = Color3.fromRGB(178, 178, 178)
+        Lighting.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
+    elseif xDTaraZ.State.LightSaved then
+        for k, v in pairs(xDTaraZ.State.LightSaved) do
+            pcall(function() Lighting[k] = v end)
+        end
+        xDTaraZ.State.LightSaved = nil
+    end
+end
+
+function xDTaraZ.World.StepFov()
+    if not xDTaraZ.Options.CameraFov then return end
+    local cam = Workspace.CurrentCamera
+    if cam then cam.FieldOfView = xDTaraZ.Options.CameraFovValue end
+end
+
+function xDTaraZ.World.BindFov()
+    if xDTaraZ.State.FovBound then return end
+    xDTaraZ.State.FovBound = true
+    RunService:BindToRenderStep("xDTaraZWingsFov", Enum.RenderPriority.Camera.Value + 4, xDTaraZ.World.StepFov)
+end
+
+function xDTaraZ.World.UnbindFov()
+    xDTaraZ.State.FovBound = false
+    pcall(RunService.UnbindFromRenderStep, RunService, "xDTaraZWingsFov")
+end
+
+function xDTaraZ.World.OnIdled()
+    if not xDTaraZ.Options.AntiAfk then return end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end
+
+function xDTaraZ.World.Rejoin()
+    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+end
+
+function xDTaraZ.World.ServerHop()
+    local ok, body = pcall(xDTaraZ.Util.HttpGet, ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId))
+    if not ok or type(body) ~= "string" then return end
+    local okDec, data = pcall(HttpService.JSONDecode, HttpService, body)
+    if not okDec or type(data) ~= "table" or type(data.data) ~= "table" then return end
+    for _, srv in ipairs(data.data) do
+        if srv.id ~= game.JobId and tonumber(srv.playing) and tonumber(srv.maxPlayers) and srv.playing < srv.maxPlayers then
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, srv.id, LocalPlayer)
+            return
+        end
+    end
+end
+
+xDTaraZ.FakeName = {
+    RealName = LocalPlayer.Name,
+    RealDisplay = LocalPlayer.DisplayName,
+    Saved = setmetatable({}, { __mode = "k" }),
+    Hooks = setmetatable({}, { __mode = "k" }),
+    Applying = false,
+}
+
+function xDTaraZ.FakeName.MaskText(text)
+    local fake = tostring(xDTaraZ.Options.FakeNameText or "")
+    if fake == "" then fake = "MarioUser" end
+    local out = text
+    local realName, realDisp = xDTaraZ.FakeName.RealName, xDTaraZ.FakeName.RealDisplay
+    if realDisp ~= "" and realDisp ~= realName then
+        out = out:gsub(realDisp:gsub("(%W)", "%%%1"), fake)
+    end
+    if realName ~= "" then
+        out = out:gsub(realName:gsub("(%W)", "%%%1"), fake)
+    end
+    return out
+end
+
+function xDTaraZ.FakeName.ProcessObj(obj)
+    if not xDTaraZ.Options.FakeName or xDTaraZ.FakeName.Applying then return end
+    if not (obj:IsA("TextLabel") or obj:IsA("TextButton")) then return end
+    local text = obj.Text
+    if type(text) ~= "string" then return end
+    local realName, realDisp = xDTaraZ.FakeName.RealName, xDTaraZ.FakeName.RealDisplay
+    if not (text:find(realName, 1, true) or (realDisp ~= "" and text:find(realDisp, 1, true))) then return end
+
+    if not xDTaraZ.FakeName.Saved[obj] then
+        xDTaraZ.FakeName.Saved[obj] = text
+    end
+    if not xDTaraZ.FakeName.Hooks[obj] then
+        xDTaraZ.FakeName.Hooks[obj] = obj:GetPropertyChangedSignal("Text"):Connect(function()
+            if xDTaraZ.Options.FakeName and not xDTaraZ.FakeName.Applying then
+                xDTaraZ.FakeName.ProcessObj(obj)
+            end
+        end)
+    end
+    local masked = xDTaraZ.FakeName.MaskText(text)
+    if masked ~= text then
+        xDTaraZ.FakeName.Applying = true
+        obj.Text = masked
+        xDTaraZ.FakeName.Applying = false
+    end
+end
+
+function xDTaraZ.FakeName.ApplyAll()
+    if not xDTaraZ.Options.FakeName then return end
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return end
+    for _, obj in ipairs(pg:GetDescendants()) do
+        xDTaraZ.FakeName.ProcessObj(obj)
+    end
+end
+
+function xDTaraZ.FakeName.Restore()
+    xDTaraZ.FakeName.Applying = true
+    for obj, orig in pairs(xDTaraZ.FakeName.Saved) do
+        if obj and obj.Parent then pcall(function() obj.Text = orig end) end
+    end
+    for _, conn in pairs(xDTaraZ.FakeName.Hooks) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(xDTaraZ.FakeName.Saved)
+    table.clear(xDTaraZ.FakeName.Hooks)
+    xDTaraZ.FakeName.Applying = false
+end
+
+xDTaraZ.Faults = { Counts = {}, Since = {} }
+
+function xDTaraZ.Faults.AnyOn(toggles)
+    if not toggles then return false end
+    for _, key in ipairs(toggles) do
+        if xDTaraZ.Options[key] == true then return true end
+    end
+    return false
+end
+
+function xDTaraZ.Faults.Clear(name)
+    xDTaraZ.Faults.Counts[name] = 0
+    xDTaraZ.Faults.Since[name] = nil
+end
+
+function xDTaraZ.Faults.Report(name, err, toggles, restore)
+    local now = osClock()
+    local since = xDTaraZ.Faults.Since[name]
+    if not since or (now - since) > xDTaraZ.Config.FailWindow then
+        xDTaraZ.Faults.Since[name] = now
+        xDTaraZ.Faults.Counts[name] = 1
+    else
+        xDTaraZ.Faults.Counts[name] = (xDTaraZ.Faults.Counts[name] or 0) + 1
+    end
+    warn("[WingsFight] " .. name .. ":", err)
+    if xDTaraZ.Faults.Counts[name] >= xDTaraZ.Config.MaxFails then
+        if restore then pcall(restore) end
+        xDTaraZ.State.Halted[#xDTaraZ.State.Halted + 1] = { name, tostring(err):match("^[^\n]*") or "error", toggles or {} }
+        return true
+    end
+    return false
+end
+
+xDTaraZ.Scheduler = { Jobs = {} }
+
+function xDTaraZ.Scheduler.Every(name, interval, fn, toggles, restore)
+    xDTaraZ.Scheduler.Jobs[name] = {
+        Interval = interval,
+        Next = 0,
+        Fn = fn,
+        Toggles = toggles,
+        Restore = restore,
+        Halted = false,
+    }
+end
+
+function xDTaraZ.Scheduler.Boot()
+    xDTaraZ:Connect(RunService.Heartbeat, function()
+        local now = osClock()
+        for name, job in pairs(xDTaraZ.Scheduler.Jobs) do
+            if now < job.Next then continue end
+            job.Next = now + job.Interval
+            if job.Halted and not xDTaraZ.Faults.AnyOn(job.Toggles) then continue end
+            if job.Halted then
+                job.Halted = false
+                xDTaraZ.Faults.Clear(name)
+            end
+            local ok, err = pcall(job.Fn)
+            if ok then
+                xDTaraZ.Faults.Clear(name)
+            else
+                job.Halted = xDTaraZ.Faults.Report(name, err, job.Toggles, job.Restore)
+            end
+        end
+    end)
+end
+
+xDTaraZ.UI = { Labels = {} }
+
+function xDTaraZ.UI.Detach(fn)
+    return function(...)
+        local packed = table.pack(...)
+        task.defer(function()
+            local ok, err = pcall(fn, table.unpack(packed, 1, packed.n))
+            if not ok then warn("[WingsFight] ui:", err) end
+        end)
+    end
+end
+
+function xDTaraZ.UI.Bind(widget, key)
+    local function Apply(value) xDTaraZ.Options[key] = value end
+    Apply(widget.Value)
+    widget:OnChanged(Apply)
+end
+
+function xDTaraZ.UI.AddKeyMode(group, toggleIdx, keyIdx, default)
+    group:AddDropdown(toggleIdx .. "Mode", {
+        Text = T("Key mode", "โหมดปุ่ม"),
+        Values = { "Hold", "Toggle", "Always" },
+        Default = default,
+        Callback = function(mode)
+            local picker = Library.Options[keyIdx]
+            if picker then picker:SetValue({ picker.Value, mode }) end
+        end,
+    })
+end
+
+function xDTaraZ.UI.BuildMain(window)
+    window:AddTabSection(T("Main", "หลัก"))
+    local tab = window:AddTab(T("Main", "หลัก"), "mushroom", T("Status and links", "สถานะและลิงก์"))
+
+    local status = tab:AddLeftGroupbox(T("Status", "สถานะ"), "star")
+    xDTaraZ.UI.Labels.Player = status:AddParagraph({ Title = T("Pilot", "นักบิน"), Content = "-" })
+    xDTaraZ.UI.Labels.Combat = status:AddParagraph({ Title = T("Combat", "การต่อสู้"), Content = "-" })
+    xDTaraZ.UI.Labels.Esp = status:AddParagraph({ Title = T("ESP", "ESP"), Content = "-" })
+
+    local quick = tab:AddRightGroupbox(T("Quick", "ด่วน"), "bomb")
+    quick:AddButton({ Text = T("OP Mode (All Best On)", "เปิดโหมด OP (ครบชุด)"), Style = "Primary", Func = xDTaraZ.UI.Detach(function()
+        for _, key in ipairs({
+            "SilentAim", "SilentIgnoreFov", "SilentAutoRange", "AutoFire",
+            "AutoChase360", "NoOverheat", "AimMagnetBoost", "AutoCollectPowerups", "AutoEvade",
+        }) do
+            local t = Library.Toggles[key] or Library.Options[key]
+            if t and type(t.SetValue) == "function" then t:SetValue(true) end
+        end
+        Library:Notify("Honymoon Hub", T("OP Mode enabled!", "เปิดโหมด OP แล้ว!"), 3, "Success")
+    end) })
+    quick:AddButton({ Text = T("Panic - all off", "ฉุกเฉิน ปิดทั้งหมด"), Style = "Danger", Func = xDTaraZ.UI.Detach(function()
+        for _, toggle in pairs(Library.Toggles) do
+            if toggle.Value == true then toggle:SetValue(false) end
+        end
+    end) })
+
+    local discord = tab:AddRightGroupbox(T("Discord", "ดิสคอร์ด"), "link")
+    discord:AddLabel(xDTaraZ.Config.Discord)
+    discord:AddButton({ Text = T("Copy Discord Link", "คัดลอกลิงก์ดิสคอร์ด"), Func = xDTaraZ.UI.Detach(function()
+        if xDTaraZ.Util.Copy(xDTaraZ.Config.Discord) then
+            Library:Notify(T("Discord", "ดิสคอร์ด"), T("Link copied", "คัดลอกลิงก์แล้ว"), 3, "Success")
+        else
+            Library:Notify(T("Discord", "ดิสคอร์ด"), xDTaraZ.Config.Discord, 6, "Info")
+        end
+    end) })
+
+    local logBox = tab:AddRightGroupbox(T("Update Log", "อัปเดตล่าสุด"), "bell")
+    for i = 1, math.min(2, #xDTaraZ.Config.UpdateLog) do
+        local entry = xDTaraZ.Config.UpdateLog[i]
+        logBox:AddParagraph({ Title = entry[1], Content = entry[2] })
+    end
+end
+
+function xDTaraZ.UI.BuildCombat(window)
+    window:AddTabSection(T("Combat", "การต่อสู้"))
+    local tab = window:AddTab(T("Aimbot & Silent", "เล็งและไซเลนต์"), "crosshair", T("Flight aimbot, silent aim and auto fire", "ช่วยเล็ง ไซเลนต์เอม และยิงอัตโนมัติ"))
+
+    local main = tab:AddLeftGroupbox(T("Aimbot", "เล็งอัตโนมัติ"), "crosshair")
+    main:AddToggle("Aimbot", { Text = T("Aimbot", "เล็งอัตโนมัติ"), Description = T("Locks aim onto enemy planes and ships", "ล็อคเป้าไปที่เครื่องบินและเรือศัตรู") })
+        :AddKeyPicker("AimbotKey", { Default = "E", Mode = "Hold" })
+    xDTaraZ.UI.AddKeyMode(main, "Aimbot", "AimbotKey", "Hold")
+    main:AddSlider("AimbotSmooth", { Text = T("Smoothness", "ความนุ่ม (1=แข็ง)"), Min = 1, Max = 20, Default = 1, Rounding = 0 })
+    main:AddDropdown("AimbotFilter", { Text = T("Targets", "เป้าหมาย"), Values = { "All", "Players Only", "Bots Only", "Ships Only" }, Default = "All" })
+    main:AddDropdown("AimbotPriority", { Text = T("Priority", "เลือกเป้าตาม"), Values = { "Crosshair", "Distance", "Lowest HP" }, Default = "Crosshair" })
+    main:AddCheckbox("AimbotLead", { Text = T("Lead prediction", "คำนวณดักหน้าเป้า"), Default = true })
+    main:AddCheckbox("AimbotSticky", { Text = T("Sticky target", "ล็อคเป้าเดิม"), Default = true })
+    main:AddSlider("AimbotFov", { Text = T("FOV", "ขนาดวง"), Min = 20, Max = 800, Default = 200, Suffix = "px" })
+    main:AddToggle("AimbotShowFov", { Text = T("Show FOV circle", "แสดงวง FOV") })
+    main:AddSlider("AimbotMaxDistance", { Text = T("Max distance", "ระยะสูงสุด"), Min = 200, Max = 5000, Default = 2500, Suffix = "m" })
+
+    local silent = tab:AddRightGroupbox(T("Silent Aim & Auto Fire", "ไซเลนต์เอมและยิงอัตโนมัติ"), "bomb")
+    silent:AddToggle("SilentAim", { Text = T("Silent aim", "ไซเลนต์เอม"), Description = T("Redirects shots toward the target without moving camera", "หักกระสุนเข้าหาเป้าโดยไม่หันกล้อง") })
+        :AddKeyPicker("SilentKey", { Default = "None", Mode = "Toggle" })
+    xDTaraZ.UI.AddKeyMode(silent, "SilentAim", "SilentKey", "Toggle")
+    silent:AddSlider("SilentHitChance", { Text = T("Hit chance", "โอกาสโดน"), Min = 1, Max = 100, Default = 100, Rounding = 0, Suffix = "%" })
+    silent:AddDropdown("SilentFilter", { Text = T("Targets", "เป้าหมาย"), Values = { "All", "Players Only", "Bots Only", "Ships Only" }, Default = "All" })
+    silent:AddDropdown("SilentPriority", { Text = T("Priority", "เลือกเป้าตาม"), Values = { "Crosshair", "Distance", "Lowest HP" }, Default = "Crosshair" })
+    silent:AddCheckbox("SilentIgnoreFov", { Text = T("Wide Front Cone (OP)", "ล็อคกว้างด้านหน้า (OP)"), Description = T("Hits any enemy in front of your plane without aiming", "ยิงโดนศัตรูด้านหน้าเครื่องบินทุกตัวโดยไม่ต้องเล็ง (ไม่ยิงตัวข้างหลังที่เซิร์ฟกัน)"), Default = false })
+    silent:AddCheckbox("SilentAutoRange", { Text = T("Match weapon range", "จับระยะปืนอัตโนมัติ"), Description = T("Only locks targets within your gun's actual range", "ล็อคเฉพาะศัตรูที่อยู่ในระยะกระสุนจริง (กรอบเขียว)"), Default = true })
+    silent:AddCheckbox("SilentLead", { Text = T("Lead prediction", "คำนวณดักหน้าเป้า"), Default = true })
+    silent:AddSlider("SilentFov", { Text = T("Silent FOV", "ขนาดวงไซเลนต์"), Min = 20, Max = 1000, Default = 500, Suffix = "px" })
+    silent:AddToggle("SilentShowFov", { Text = T("Show Silent FOV", "แสดงวงไซเลนต์") })
+    silent:AddSlider("SilentMaxDistance", { Text = T("Max distance", "ระยะสูงสุด"), Min = 200, Max = 5000, Default = 2500, Suffix = "m" })
+    silent:AddToggle("AutoFire", { Text = T("Auto fire", "ยิงอัตโนมัติ"), Description = T("Fires primary guns when locked on a target", "ยิงปืนหลักอัตโนมัติเมื่อมีเป้าในระยะ") })
+    silent:AddToggle("AutoSecondary", { Text = T("Auto missiles / bombs", "ยิงจรวด/ระเบิดอัตโนมัติ"), Description = T("Also fires secondary and special weapons", "ยิงอาวุธรองและอาวุธพิเศษพร้อมกัน") })
+    silent:AddToggle("AutoChase360", { Text = T("360° Chase & Finish (OP)", "หันไล่ล่า 360° จนกว่าจะพัง (OP)"), Description = T("Locks onto one target and turns toward it until destroyed", "ล็อคทีละลำ พยายามหันหน้าไปหาและยิงจนพังค่อยเปลี่ยนลำใหม่") })
+    silent:AddSlider("ChaseSmooth", { Text = T("Chase turn smoothness", "ความนุ่มตอนหันไล่ (1=แข็ง)"), Min = 1, Max = 20, Default = 1, Rounding = 0 })
+    silent:AddCheckbox("ShowChaseIndicator", { Text = T("Draw target lock", "วาดกรอบล็อคลำที่ไล่ล่า"), Description = T("Draws box, tracer line and HP on the current target", "วาดกรอบ เส้นชี้ และเลือดของลำที่กำลังตามล่า"), Default = true })
+end
+
+function xDTaraZ.UI.BuildMods(window)
+    local tab = window:AddTab(T("Plane & Evade", "เครื่องบินและหลบหลีก"), "swords", T("Weapons, auto evade and powerups", "อาวุธ หลบหลีกอัตโนมัติ และบัฟ"))
+
+    local wpn = tab:AddLeftGroupbox(T("Weapon & Flight Mods", "ม็อดอาวุธและการบิน"), "swords")
+    wpn:AddToggle("NoOverheat", { Text = T("No overheat / jam", "ปืนไม่ร้อน / ไม่ขัด"), Description = T("Keeps weapon heat at 0 and prevents jamming", "รีเซ็ตความร้อนปืนเป็น 0 ตลอดเวลา") })
+    wpn:AddToggle("AimMagnetBoost", { Text = T("Aim magnet boost", "เพิ่มแรงดูดเป้า"), Description = T("Boosts built-in bullet aim assist cone", "เพิ่มระยะและแรงดูดเป้าของตัวเกม") })
+    wpn:AddSlider("AimMagnetMultiplier", { Text = T("Magnet multiplier", "ตัวคูณแรงดูด"), Min = 1, Max = 10, Default = 3, Rounding = 1, Suffix = "x" })
+    wpn:AddToggle("PlaneSpeedBoost", { Text = T("Speed boost", "เร่งความเร็วบิน"), Risky = true })
+    wpn:AddSlider("PlaneSpeedValue", { Text = T("Min flight speed", "ความเร็วขั้นต่ำ"), Min = 100, Max = 500, Default = 220, Rounding = 0 })
+
+    local evade = tab:AddRightGroupbox(T("Auto Evade", "หลบหลีกอัตโนมัติ"), "shield")
+    evade:AddToggle("AutoEvade", { Text = T("Auto evade", "หลบหลีกอัตโนมัติ"), Description = T("Dodges automatically when chased or shot at", "หลบหลีกอัตโนมัติเมื่อโดนไล่ยิงหรือโดนโจมตี") })
+    evade:AddDropdown("EvadeMode", { Text = T("Evade mode", "โหมดหลบหลีก"), Values = { "Break & Jink", "Steer Only" }, Default = "Break & Jink" })
+    evade:AddSlider("EvadeRange", { Text = T("Threat range", "ระยะตรวจจับศัตรู"), Min = 250, Max = 2000, Default = 900, Rounding = 0, Suffix = "m" })
+    evade:AddSlider("EvadeSpeed", { Text = T("Evade speed", "ความเร็วตอนหลบ"), Min = 140, Max = 450, Default = 260, Rounding = 0 })
+    evade:AddCheckbox("EvadeOnHit", { Text = T("Dodge when hit", "หลบทันทีเมื่อโดนยิง"), Default = true })
+
+    local pwr = tab:AddRightGroupbox(T("Powerups", "บัฟในแมป"), "zap")
+    pwr:AddToggle("AutoCollectPowerups", { Text = T("Auto collect powerups", "เก็บไอเทมบัฟอัตโนมัติ"), Description = T("Collects repair, rapid fire, 2x dmg and buffs", "เก็บซ่อมแซม ยิงเร็ว ดาเมจ x2 และบัฟอื่นๆ") })
+    pwr:AddDropdown("PowerupFilter", { Text = T("Filter", "ตัวกรอง"), Values = { "All", "Repair Only (Low HP)", "Combat Buffs" }, Default = "All" })
+end
+
+function xDTaraZ.UI.BuildVisuals(window)
+    window:AddTabSection(T("Visuals", "การมองเห็น"))
+    xDTaraZ.Util.Try("visuals tab", function()
+        window:AddVisualsTab({ Provider = xDTaraZ.Esp.Targets, Preview = true })
+    end)
+
+    local tab = window:AddTab(T("World", "โลก"), "globe", T("Lighting and camera", "แสงและกล้อง"))
+    local world = tab:AddLeftGroupbox(T("World", "โลก"), "flower")
+    world:AddToggle("Fullbright", { Text = T("Fullbright", "สว่างทั้งแมพ") })
+
+    local cam = tab:AddRightGroupbox(T("Camera", "กล้อง"), "eye")
+    cam:AddToggle("CameraFov", { Text = T("Custom FOV", "ปรับมุมมอง") })
+    cam:AddSlider("CameraFovValue", { Text = T("FOV", "มุมมอง"), Min = 70, Max = 120, Default = 100, Rounding = 0 })
+end
+
+function xDTaraZ.UI.BuildMisc(window)
+    window:AddTabSection(T("Misc", "อื่นๆ"))
+    local tab = window:AddTab(T("Misc", "อื่นๆ"), "gear", T("Utility and session", "อรรถประโยชน์และเซสชัน"))
+
+    local util = tab:AddLeftGroupbox(T("Utility", "อรรถประโยชน์"), "flower")
+    util:AddToggle("FakeName", { Text = T("Fake name (client)", "ปลอมชื่อ (ฝั่งเครื่อง)"), Description = T("Hides your username in UI", "ซ่อนชื่อจริงใน UI") })
+    util:AddInput("FakeNameText", { Text = T("Fake name", "ชื่อปลอม"), Default = "MarioUser", Placeholder = "MarioUser", Finished = false })
+    util:AddToggle("AntiAfk", { Text = T("Anti AFK", "กันหลุด AFK") })
+
+    local srv = tab:AddRightGroupbox(T("Server", "เซิร์ฟเวอร์"), "link")
+    srv:AddButton({ Text = T("Rejoin", "เข้าใหม่"), Func = xDTaraZ.UI.Detach(xDTaraZ.World.Rejoin) })
+    srv:AddButton({ Text = T("Server Hop", "ย้ายเซิร์ฟ"), Func = xDTaraZ.UI.Detach(xDTaraZ.World.ServerHop) })
+end
+
+function xDTaraZ.UI.RefreshStatus()
+    local labels = xDTaraZ.UI.Labels
+    if labels.Player then
+        local rank = LocalPlayer:GetAttribute("Cin") or "-"
+        local money = LocalPlayer:GetAttribute("Novac") or 0
+        local plane = LocalPlayer:GetAttribute("Izabran") or "-"
+        labels.Player:SetText(("Rank: %s | Coins: %s | Plane: %s"):format(tostring(rank), tostring(money), tostring(plane)))
+    end
+    if labels.Combat then
+        local targetModel = xDTaraZ.State.AimTarget or xDTaraZ.State.SilentTarget
+        local target = targetModel and xDTaraZ.Target.DisplayName(targetModel) or "none"
+        local paljba = xDTaraZ.GameLib.Paljba
+        local heat = paljba and math.floor((paljba.toplota or 0) * 100) or 0
+        local evadeStr = xDTaraZ.State.Evading and (" | Evading: " .. tostring(xDTaraZ.State.EvadeThreat)) or ""
+        labels.Combat:SetText(("Target: %s | Heat: %d%%%s"):format(target, heat, evadeStr))
+    end
+    if labels.Esp then
+        local visuals = Library.Visuals
+        labels.Esp:SetText((visuals and visuals:Get("Enabled")) and (xDTaraZ.Esp.Count .. " targets") or "Off")
+    end
+end
+
+function xDTaraZ.UI.Drain()
+    local state = xDTaraZ.State
+    if not (state.Halted[1] or state.Notices[1]) then return end
+    local stopped = table.clone(state.Halted)
+    table.clear(state.Halted)
+    for _, halt in ipairs(stopped) do
+        for _, key in ipairs(halt[3]) do
+            local toggle = Library.Options[key]
+            if toggle and toggle.Value == true then xDTaraZ.Util.Try("halt " .. key, toggle.SetValue, toggle, false) end
+        end
+        Library:Notify("Honymoon Hub", halt[1] .. " stopped: " .. halt[2], 6, "Error")
+    end
+end
+
+function xDTaraZ.UI.Build()
+    local window = Library.Window
+    for _, build in ipairs({
+        xDTaraZ.UI.BuildMain,
+        xDTaraZ.UI.BuildCombat,
+        xDTaraZ.UI.BuildMods,
+        xDTaraZ.UI.BuildVisuals,
+        xDTaraZ.UI.BuildMisc,
+    }) do
+        xDTaraZ.Util.Try("build", build, window)
+    end
+    xDTaraZ.Util.Try("settings tab", function() window:AddSettingsTab() end)
+
+    for key in pairs(xDTaraZ.Options) do
+        local widget = Library.Options[key]
+        if widget then xDTaraZ.Util.Try("bind " .. key, xDTaraZ.UI.Bind, widget, key) end
+    end
+
+    local fovToggle = Library.Options.CameraFov
+    if fovToggle then
+        fovToggle:OnChanged(function(on)
+            if on then xDTaraZ.World.BindFov() else xDTaraZ.World.UnbindFov() end
+        end)
+    end
+
+    Library:Every(xDTaraZ.Config.StatusInterval, xDTaraZ.UI.RefreshStatus)
+    Library:Every(xDTaraZ.Config.StatusInterval, xDTaraZ.UI.Drain)
+end
+
+function xDTaraZ.Boot()
+    xDTaraZ.Util.Try("gamelib", xDTaraZ.GameLib.Load)
+    xDTaraZ.Util.Try("combat", xDTaraZ.Combat.Start)
+    xDTaraZ:Connect(LocalPlayer.Idled, xDTaraZ.World.OnIdled)
+
+    xDTaraZ.Scheduler.Every("Evade", 0.05, function() xDTaraZ.Evade.Step(xDTaraZ.GameLib.Kontrole) end, { "AutoEvade" })
+    xDTaraZ.Scheduler.Every("Mods", 0.05, xDTaraZ.Mods.StepFast, { "NoOverheat", "AimMagnetBoost", "PlaneSpeedBoost" }, xDTaraZ.Mods.RestorePaljba)
+    xDTaraZ.Scheduler.Every("Powerups", 0.4, xDTaraZ.Mods.CollectPowerups, { "AutoCollectPowerups" })
+    xDTaraZ.Scheduler.Every("World", 0.2, xDTaraZ.World.Step, { "Fullbright" }, xDTaraZ.World.Step)
+    xDTaraZ.Scheduler.Every("Fake Name", 0.5, xDTaraZ.FakeName.ApplyAll, { "FakeName" }, xDTaraZ.FakeName.Restore)
+    xDTaraZ.Util.Try("scheduler", xDTaraZ.Scheduler.Boot)
+end
+
+function xDTaraZ:Unload()
+    self.State.Alive = false
+    xDTaraZ.Combat.Unload()
+    for _, key in ipairs({ "NoOverheat", "AimMagnetBoost", "PlaneSpeedBoost", "Fullbright", "CameraFov", "FakeName" }) do
+        xDTaraZ.Options[key] = false
+    end
+    pcall(xDTaraZ.Mods.RestorePaljba)
+    pcall(xDTaraZ.World.Step)
+    pcall(xDTaraZ.FakeName.Restore)
+    xDTaraZ.World.UnbindFov()
+    for _, conn in ipairs(self.State.Connections) do pcall(function() conn:Disconnect() end) end
+    table.clear(self.State.Connections)
+    environment.WingsFightUnload = nil
+end
+
+---@return boolean  false when the menu could not be opened
+local function BuildInterface()
+    Library = xDTaraZ.Util.LoadLibrary(xDTaraZ.Config.UiSource)
+    if not Library then return false end
+    pcall(MarioBanner.Step, "UI library")
+    xDTaraZ.Library = Library
+    T = function(en, th) return Library:T(en, th) end
+    local opened, err = pcall(Library.CreateWindow, Library, {
+        Title = "Honymoon Hub",
+        SubTitle = "Wings Fight by xDSpyZ",
+        MenuKey = Enum.KeyCode.RightControl,
+        ConfigFolder = xDTaraZ.Config.SaveFolder,
+        Language = "Auto",
+        Theme = "Light",
+        Intro = true,
+        OnUnlocked = function()
+            xDTaraZ.UI.Build()
+            task.defer(xDTaraZ.Util.Try, "boot", xDTaraZ.Boot)
+            task.defer(xDTaraZ.Util.Try, "autoload config", function() Library:LoadAutoloadConfig() end)
+        end,
+    })
+    if not opened then
+        xDTaraZ.Util.Alert("The menu failed to load on this executor: " .. tostring(err):match("^[^\n]*"), err)
+        return false
+    end
+    Library:OnUnload(function() xDTaraZ:Unload() end)
+    return true
+end
+
+environment.WingsFightUnload = function()
+    if xDTaraZ.Library and not xDTaraZ.Library.Unloaded then
+        xDTaraZ.Library:Unload()
+    else
+        xDTaraZ:Unload()
+    end
+end
+
+pcall(MarioBanner.Step, "Systems")
+if not BuildInterface() then return end
+pcall(MarioBanner.Step, "Interface")
+pcall(MarioBanner.Ready)
