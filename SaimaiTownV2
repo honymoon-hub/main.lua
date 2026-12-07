@@ -1,0 +1,590 @@
+local WindUI = loadstring(game:HttpGet(
+    "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"
+))()
+
+getgenv().toggles   = {}
+getgenv().dropdowns = {}
+getgenv().slides    = {}
+getgenv().inputs    = {}
+
+if getgenv().Notify_Turn == nil then
+    getgenv().Notify_Turn = true
+end
+
+if type(getgenv().FriendChecker) ~= "table" then
+    getgenv().FriendChecker = {}
+end
+
+local Window = WindUI:CreateWindow({
+    Title  = "Honymoon Hub - Saimai Town | V2",
+    Author = "by xDSpyZ",
+    Folder = "Honymoon_Official",
+
+    Size    = UDim2.fromOffset(580, 460),
+    MinSize = Vector2.new(560, 350),
+    MaxSize = Vector2.new(850, 560),
+
+    Transparent = true,
+    Theme       = "Dark",
+    Resizable   = true,
+
+    SideBarWidth             = 200,
+    BackgroundImageTransparency = 0.42,
+    HideSearchBar            = true,
+    ScrollBarEnabled         = false,
+
+    User = {
+        Enabled   = true,
+        Anonymous = true,
+        Callback  = function()
+            print("clicked")
+        end,
+    },
+})
+
+Window:SetBackgroundImage("rbxassetid://86949082023913")
+Window:SetToggleKey(Enum.KeyCode.RightControl)
+
+WindUI:AddTheme({
+    Name                   = "AxelSunset",
+    Accent                 = Color3.fromHex("#ff8800"),
+    Background             = Color3.fromHex("#161109"),
+    BackgroundTransparency = 0,
+    Outline                = Color3.fromHex("#ffaa00"),
+    Text                   = Color3.fromHex("#fff8e7"),
+    Placeholder            = Color3.fromHex("#e6a845"),
+    Button                 = Color3.fromHex("#2c1d09"),
+    ButtonHover            = Color3.fromHex("#3d270b"),
+    Icon                   = Color3.fromHex("#ffcc00"),
+    Hover                  = Color3.fromHex("#ffbe33"),
+
+    WindowBackground          = Color3.fromHex("#140f08"),
+    WindowShadow              = Color3.fromHex("#000000"),
+    WindowTopbarButtonIcon    = Color3.fromHex("#ffd000"),
+    WindowTopbarTitle         = Color3.fromHex("#fff8e7"),
+    WindowTopbarAuthor        = Color3.fromHex("#ffaa00"),
+    WindowTopbarIcon          = Color3.fromHex("#ffbb00"),
+
+    TabBackground = Color3.fromHex("#241808"),
+    TabTitle      = Color3.fromHex("#f5e6c8"),
+    TabIcon       = Color3.fromHex("#ffbb00"),
+
+    ElementBackground      = Color3.fromHex("#241707"),
+    ElementBackgroundHover = Color3.fromHex("#332009"),
+    ElementTitle           = Color3.fromHex("#fff8e7"),
+    ElementDesc            = Color3.fromHex("#ffbe4d"),
+    ElementIcon            = Color3.fromHex("#ffaa00"),
+
+    PopupBackground             = Color3.fromHex("#1a1208"),
+    PopupBackgroundTransparency = 0,
+    PopupTitle                  = Color3.fromHex("#fff8e7"),
+    PopupContent                = Color3.fromHex("#ffd275"),
+    PopupIcon                   = Color3.fromHex("#ffcc00"),
+
+    DialogBackground             = Color3.fromHex("#1a1208"),
+    DialogBackgroundTransparency = 0,
+    DialogTitle                  = Color3.fromHex("#fff8e7"),
+    DialogContent                = Color3.fromHex("#ffd275"),
+    DialogIcon                   = Color3.fromHex("#ffcc00"),
+
+    Toggle       = Color3.fromHex("#2c1d09"),
+    ToggleBar    = Color3.fromHex("#ff9d00"),
+    Checkbox     = Color3.fromHex("#2c1d09"),
+    CheckboxIcon = Color3.fromHex("#ffd000"),
+    Slider       = Color3.fromHex("#2c1d09"),
+    SliderThumb  = Color3.fromHex("#ffaa00"),
+})
+
+WindUI:SetTheme("AxelSunset")
+
+Window:Tag({
+    Title  = "1.1.1",
+    Icon   = "settings",
+    Color  = Color3.fromHex("#97DBF0"),
+    Radius = 6,
+})
+
+Window:EditOpenButton({
+    Title           = "Open Honymoon UI",
+    CornerRadius    = UDim.new(0, 16),
+    StrokeThickness = 2,
+    Color           = ColorSequence.new(
+        Color3.fromHex("FF0F7B"),
+        Color3.fromHex("F89B29")
+    ),
+    OnlyMobile = true,
+    Enabled    = true,
+    Draggable  = true,
+})
+
+Window:SetToggleKey(Enum.KeyCode.K)
+
+local mainSection = Window:Section({
+    Title  = "Main",
+    Opened = true,
+})
+
+local mainTab = mainSection:Tab({
+    Title  = "Main",
+    Icon   = "sword",
+    Locked = false,
+})
+
+local emoTab = mainSection:Tab({
+    Title  = "Emo Settings",
+    Icon   = "shield",
+    Locked = false,
+})
+
+local menuSection = mainTab:Section({ Title = "Main Menu" })
+mainTab:Divider()
+
+getgenv().toggles.Notify_Turn = mainTab:Toggle({
+    Title = "เปิดแจ้งเตือน",
+    Desc  = "เปิดแจ้งเตือน",
+    Icon  = "circle-check-big",
+    Type  = "Checkbox",
+    Value = (function()
+        if getgenv().Notify_Turn then return true end
+        return false
+    end)(),
+    Callback = function(value)
+        getgenv().Notify_Turn = value
+        if value then
+            WindUI:Notify({
+                Title    = "Honymoon Hub",
+                Content  = "เปิดแจ้งเตือน !!",
+                Duration = 1.2,
+                Icon     = "bell",
+            })
+        end
+    end,
+})
+
+getgenv().toggles.Auto_Emo = mainTab:Toggle({
+    Title = "ออโต้อีโม (โกง)",
+    Desc  = "ทำให้ตัวละคร ตีอัตโนมัติและอีโมเมื่อพันยา,เซ หรือชุบ",
+    Icon  = "circle-check-big",
+    Type  = "Checkbox",
+    Value = (function()
+        if getgenv().Auto_Emo then return true end
+        return false
+    end)(),
+    Callback = function(value)
+        getgenv().Auto_Emo = value
+        if getgenv().Notify_Turn then
+            WindUI:Notify({
+                Title    = "Honymoon Hub",
+                Content  = value and "เปิด ออโต้อีโม !!" or "ปิด ออโต้อีโม !!",
+                Duration = 1.2,
+                Icon     = "sword",
+            })
+        end
+    end,
+})
+
+getgenv().Emo_Distance = 15
+
+getgenv().slides.Emo_Distance = mainTab:Slider({
+    Title = "ระยะอีโม",
+    Desc  = "ปรับระยะในการอีโม",
+    Step  = 1,
+    Value = {
+        Min     = 5,
+        Max     = 25,
+        Default = getgenv().Emo_Distance,
+    },
+    Callback = function(value)
+        getgenv().Emo_Distance = value
+    end,
+})
+
+mainTab:Keybind({
+    Title = "เปิดปิด ออโต้อีโม",
+    Desc  = "กดปุ่ม ปิดเปิด ออโต้อีโม",
+    Value = "C",
+    Callback = function()
+        getgenv().toggles.Auto_Emo:Set(not getgenv().Auto_Emo)
+
+        if getgenv().Notify_Turn then
+            if getgenv().Auto_Emo then
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "เปิด ออโต้อีโม !!",
+                    Duration = 1.5,
+                    Icon     = "sword",
+                })
+            else
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "ปิด ออโต้อีโม !!",
+                    Duration = 1.5,
+                    Icon     = "sword",
+                })
+            end
+        end
+    end,
+})
+
+getgenv().toggles.Perm_Cri = mainTab:Toggle({
+    Title = "เพิ่มโอกาสคริ",
+    Desc  = "ทำให้ไม้คริง่ายขึ้น",
+    Icon  = "circle-check-big",
+    Type  = "Checkbox",
+    Value = (function()
+        if getgenv().Perm_Cri then return true end
+        return false
+    end)(),
+    Callback = function(value)
+        getgenv().Perm_Cri = value
+        if getgenv().Notify_Turn then
+            WindUI:Notify({
+                Title    = "Honymoon Hub",
+                Content  = value and "เปิด เพิ่มคริ !!" or "ปิด เพิ่มคริ !!",
+                Duration = 1.2,
+                Icon     = "baseball",
+            })
+        end
+    end,
+})
+
+mainTab:Keybind({
+    Title = "เปิดปิด เพิ่มคริ",
+    Desc  = "กดปุ่ม ปิดเปิด เพิ่มคริ",
+    Value = "X",
+    Callback = function()
+        getgenv().toggles.Perm_Cri:Set(not getgenv().Perm_Cri)
+
+        if getgenv().Notify_Turn then
+            if getgenv().Perm_Cri then
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "เปิด เพิ่มคริ !!",
+                    Duration = 1.5,
+                    Icon     = "baseball",
+                })
+            else
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "ปิด เพิ่มคริ !!",
+                    Duration = 1.5,
+                    Icon     = "baseball",
+                })
+            end
+        end
+    end,
+})
+
+getgenv().toggles.Anti_Emo = mainTab:Toggle({
+    Title = "กันอีโม (ไม่ 100%)",
+    Desc  = "กันตัวจากการโดนอีโม แต่ไม่ 100%",
+    Icon  = "circle-check-big",
+    Type  = "Checkbox",
+    Value = (function()
+        if getgenv().Anti_Emo then return true end
+        return false
+    end)(),
+    Callback = function(value)
+        getgenv().Anti_Emo = value
+        if getgenv().Notify_Turn then
+            WindUI:Notify({
+                Title    = "Honymoon Hub",
+                Content  = value and "เปิด กันอีโม !!" or "ปิด กันอีโม !!",
+                Duration = 1.2,
+                Icon     = "shield",
+            })
+        end
+    end,
+})
+
+mainTab:Keybind({
+    Title = "เปิดปิด กันอีโม",
+    Desc  = "กดปุ่ม ปิดเปิด กันอีโม",
+    Value = "V",
+    Callback = function()
+        getgenv().toggles.Anti_Emo:Set(not getgenv().Anti_Emo)
+
+        if getgenv().Notify_Turn then
+            if getgenv().Anti_Emo then
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "เปิด กันอีโม !!",
+                    Duration = 1.5,
+                    Icon     = "shield",
+                })
+            else
+                WindUI:Notify({
+                    Title    = "Honymoon Hub",
+                    Content  = "ปิด กันอีโม !!",
+                    Duration = 1.5,
+                    Icon     = "shield",
+                })
+            end
+        end
+    end,
+})
+
+getgenv().playersse = {}
+for _, plr in pairs(game.Players:GetChildren()) do
+    if plr.Name ~= game.Players.LocalPlayer.Name then
+        table.insert(getgenv().playersse, plr.Name)
+    end
+end
+
+getgenv().dropdowns.FriendChecker = emoTab:Dropdown({
+    Title     = "เลือกคนที่จะไม่อีโม",
+    Desc      = "เลือกผู้เล่นหรือเพื่อนที่จะไม่อีโม",
+    Values    = getgenv().playersse,
+    Value     = {},
+    Multi     = true,
+    AllowNone = true,
+    Callback  = function(value)
+        getgenv().FriendChecker = value
+    end,
+})
+
+emoTab:Button({
+    Title = "Refresh Player Dropdown",
+    Desc  = "",
+    Locked = false,
+    Callback = function()
+        getgenv().playersse = {}
+        for _, plr in pairs(game.Players:GetChildren()) do
+            if plr.Name ~= game.Players.LocalPlayer.Name then
+                table.insert(getgenv().playersse, plr.Name)
+            end
+        end
+        getgenv().dropdowns.FriendChecker:Refresh(getgenv().playersse)
+    end,
+})
+
+getgenv().toggles.EmoDef = emoTab:Toggle({
+    Title = "ไม่อีโมเพื่อน",
+    Desc  = "ไม่อีโมเพื่อนที่เลือก",
+    Icon  = "circle-check-big",
+    Type  = "Checkbox",
+    Value = (function()
+        if getgenv().EmoDef then return true end
+        return false
+    end)(),
+    Callback = function(value)
+        getgenv().EmoDef = value
+        if getgenv().Notify_Turn then
+            WindUI:Notify({
+                Title    = "Honymoon Hub",
+                Content  = value and "เปิด ไม่อีโมเพื่อน !!" or "ปิด ไม่อีโมเพื่อน !!",
+                Duration = 1.2,
+                Icon     = "users",
+            })
+        end
+    end,
+})
+
+getgenv().teamchecker = function(player)
+    local myChar = game.Players.LocalPlayer.Character
+    local tag = player.Character and player.Character:FindFirstChild("Saimai5v5Tag")
+
+    if tag and myChar then
+        local myTag = myChar:FindFirstChild("Saimai5v5Tag")
+        if myTag then
+            return tag.Frame.TextLabel.Text == myTag.Frame.TextLabel.Text
+        end
+    end
+
+    if player.Character and player.Character:GetAttribute("Saimai5v5Safe") then
+        return true
+    end
+
+    if getgenv().EmoDef and type(getgenv().FriendChecker) == "table" then
+        for _, friend in pairs(getgenv().FriendChecker) do
+            if friend == player.Name or friend == player then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+
+spawn(function()
+    while true do
+        task.wait()
+        pcall(function()
+            if not getgenv().Perm_Cri then return end
+
+            local me = game.Players.LocalPlayer
+            local myChar = me.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+
+            if myChar:GetAttribute("SaimaiAttacking") ~= true then return end
+
+            local best, bestDist = nil, math.huge
+
+            for _, plr in ipairs(game.Players:GetChildren()) do
+                local c = plr.Character
+                local hrp = c and c:FindFirstChild("HumanoidRootPart")
+                local hum = c and c:FindFirstChild("Humanoid")
+
+                if plr ~= me and hrp and hum and hum.Health > 0
+                    and c:GetAttribute("SaimaiRagdoll") == false then
+                    local d = (hrp.Position - myRoot.Position).Magnitude
+                    if d < 10 and d < bestDist then
+                        best, bestDist = plr, d
+                    end
+                end
+            end
+
+            if not best then return end
+
+            local model = workspace[best.Name]
+            local CombatRemote = game:GetService("ReplicatedStorage"):FindFirstChild("CombatRemote")
+            if not model or not CombatRemote then return end
+
+            CombatRemote:FireServer("batHeadCrit", { target = model })
+
+            task.wait(0.2)
+        end)
+    end
+end)
+
+spawn(function()
+    while true do
+        task.wait(0.2)
+        pcall(function()
+            if not getgenv().Auto_Emo then return end
+
+            local me = game.Players.LocalPlayer
+            local myChar = me.Character
+            if not myChar then return end
+
+            if not myChar:FindFirstChild("SaimaiKnife") then return end
+
+            local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+
+            local range  = tonumber(getgenv().Emo_Distance) or 15
+            local myTeam = me:GetAttribute("Saimai5v5Team")
+
+            local friendSet = {}
+            if getgenv().EmoDef and type(getgenv().FriendChecker) == "table" then
+                for _, name in ipairs(getgenv().FriendChecker) do
+                    friendSet[name] = true
+                end
+            end
+
+            local best, bestDist = nil, math.huge
+
+            for _, plr in ipairs(game.Players:GetChildren()) do
+                local c = plr.Character
+                local root = c and c:FindFirstChild("HumanoidRootPart")
+                local hum  = c and c:FindFirstChild("Humanoid")
+
+                if plr ~= me and root and hum and hum.Health > 0 then
+                    local d = (root.Position - myRoot.Position).Magnitude
+
+                    local ok = d < range
+                        and c:GetAttribute("SaimaiRagdoll")   == false
+                        and c:GetAttribute("SaimaiReviving") ~= true
+                        and c:GetAttribute("SaimaiHealing")  ~= true
+                        and c:GetAttribute("SaimaiAiming")   == false
+                        and c:GetAttribute("Saimai5v5Safe")  ~= true
+                        and not (myTeam ~= nil
+                                 and plr:GetAttribute("Saimai5v5Team") == myTeam)
+                        and not friendSet[plr.Name]
+
+                    if ok and d < bestDist then
+                        best, bestDist = plr, d
+                    end
+                end
+            end
+
+            if not best then return end
+
+            local model = workspace[best.Name]
+            local CombatRemote = game:GetService("ReplicatedStorage"):FindFirstChild("CombatRemote")
+            if not model or not CombatRemote then return end
+
+            CombatRemote:FireServer("autoEmoHold", {
+                target = model,
+                active = true,
+            })
+
+            CombatRemote:FireServer("attack", {
+                boostSpin = false,
+                camLook   = Vector3.new(
+                    0.3565845489501953,
+                    -0.0,
+                    0.6787765026092529
+                ),
+                moveState = "still",
+                target    = model,
+                shiftHeld = false,
+                stealth   = false,
+                spinDir   = "",
+            })
+
+            CombatRemote:FireServer("meleeContact", {
+                target = model,
+            })
+        end)
+    end
+end)
+
+spawn(function()
+    while true do
+        task.wait(0.1)
+        pcall(function()
+            if not getgenv().Anti_Emo then return end
+
+            local CombatRemote =
+                game:GetService("ReplicatedStorage"):FindFirstChild("CombatRemote")
+            if not CombatRemote then return end
+
+            CombatRemote:FireServer("stance", {
+                moving   = true,
+                stealth  = false,
+                aiming   = true,
+                locoMode = "strafeBwd",
+            })
+        end)
+    end
+end)
+
+mainTab:Select()
+
+local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+
+local toggleGui = Instance.new("ScreenGui")
+toggleGui.Name = "WinnableToggle"
+toggleGui.ResetOnSpawn = false
+toggleGui.DisplayOrder = 999
+toggleGui.Parent = playerGui
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "ToggleButton"
+toggleButton.Size = UDim2.fromOffset(120, 34)
+toggleButton.Position = UDim2.new(0, 12, 0, 12)
+toggleButton.BackgroundColor3 = Color3.fromHex("#161109")
+toggleButton.BackgroundTransparency = 0.1
+toggleButton.TextColor3 = Color3.fromHex("#ffcc00")
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 14
+toggleButton.Text = "Winnable UI"
+toggleButton.AutoButtonColor = false
+toggleButton.Parent = toggleGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 8)
+toggleCorner.Parent = toggleButton
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromHex("#ffaa00")
+toggleStroke.Thickness = 1
+toggleStroke.Transparency = 0.35
+toggleStroke.Parent = toggleButton
+
+toggleButton.MouseButton1Click:Connect(function()
+    Window:Toggle()
+end)
