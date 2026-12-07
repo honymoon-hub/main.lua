@@ -571,7 +571,7 @@ toggleButton.BackgroundTransparency = 0.1
 toggleButton.TextColor3 = Color3.fromHex("#ffcc00")
 toggleButton.Font = Enum.Font.GothamBold
 toggleButton.TextSize = 14
-toggleButton.Text = "Winnable UI"
+toggleButton.Text = "Honymoon Hub V2"
 toggleButton.AutoButtonColor = false
 toggleButton.Parent = toggleGui
 
