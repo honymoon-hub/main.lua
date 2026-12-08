@@ -1,0 +1,649 @@
+-- [HONYMOON HUB]
+
+local P   = game:GetService("Players").LocalPlayer
+local RS  = game:GetService("ReplicatedStorage")
+local RUN = game:GetService("RunService")
+
+local SLOTS = { bat = "SaimaiBat", knife = "SaimaiKnife" }
+local SKIN_ATTR = { bat = "SaimaiSkin_bat", knife = "SaimaiSkin_knife" }
+local TAG   = "ClientSkinPart"
+local REACH = 12
+local TICK  = 0.15
+local ARC   = "SkinWeaponArcs"
+
+local CAT
+if not pcall(function()
+    CAT = require(RS.SaimaiUI.Pages.Skin.SkinData)
+end) then
+    return warn("[skin] catalog missing")
+end
+
+local okFx, FXS = pcall(function()
+    return require(RS.RainbowUI.WeaponSkins)
+end)
+
+local stamp = RS:FindFirstChild("SaimaiSkinUnlockRuntime")
+if not stamp then
+    stamp = Instance.new("Folder")
+    stamp.Name = "SaimaiSkinUnlockRuntime"
+    stamp.Parent = RS
+end
+local GEN = (tonumber(stamp:GetAttribute("Gen")) or 0) + 1
+stamp:SetAttribute("Gen", GEN)
+
+local S = { pick = {}, built = {}, hooks = {}, gen = GEN }
+
+local function alive()
+    return stamp.Parent ~= nil and tonumber(stamp:GetAttribute("Gen")) == S.gen
+end
+
+local function hook(conn)
+    S.hooks[#S.hooks + 1] = conn
+end
+
+local BY = {}
+local FXM = {}
+
+for _, w in ipairs(CAT.Weapons) do
+    local m = {}
+    for _, s in ipairs(w.skins) do
+        m[s.id] = s
+    end
+    BY[w.id] = m
+end
+
+if okFx then
+    for slot, w in pairs(FXS.Weapons) do
+        local m = {}
+        for id, s in pairs(w.Skins) do
+            if type(s.HitFx) == "string" and s.HitFx ~= "" then
+                m[id] = s.HitFx
+            end
+        end
+        FXM[slot] = m
+    end
+end
+
+local function fxOf(slot, id)
+    local m = FXM[slot]
+    return m and m[id]
+end
+
+local function partOf(inst)
+    return inst and inst:FindFirstChild("VisualMesh"), inst and inst:FindFirstChild("Handle")
+end
+
+local function wipe(slot, model)
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:GetAttribute(TAG)
+            or d.Name == TAG
+            or d.Name == "FivemAura"
+            or d.Name == "ClientSkinVisual" then
+            d:Destroy()
+        end
+    end
+    local vm = model:FindFirstChild("VisualMesh")
+    if vm then
+        vm.Transparency = 0
+    end
+    S.built[slot] = "default"
+end
+
+local function parkArcs()
+    local f = workspace:FindFirstChild(ARC)
+    if not f then
+        return
+    end
+    for _, c in ipairs(f:GetChildren()) do
+        if c:IsA("BasePart") then
+            c.Transparency = 1
+            c.CFrame = CFrame.new(0, -1e4, 0)
+        end
+    end
+end
+
+local function dropBursts()
+    for _, c in ipairs(workspace:GetChildren()) do
+        if c.Name == "SkinHitFx" or c.Name == "FivemSkinFx" then
+            c:Destroy()
+        end
+    end
+end
+
+local function strip(src)
+    local c = src:Clone()
+    for _, d in ipairs(c:GetChildren()) do
+        if not (d:IsA("DataModelMesh")
+            or d:IsA("Decal")
+            or d:IsA("SurfaceAppearance")
+            or d:IsA("Texture")) then
+            d:Destroy()
+        end
+    end
+    return c
+end
+
+local build
+
+build = function(slot)
+    if not alive() then
+        return
+    end
+    local ch = P.Character
+    local model = ch and ch:FindFirstChild(SLOTS[slot])
+    if not model then
+        return
+    end
+    local vm, grip = partOf(model)
+    if not (vm and grip) then
+        return
+    end
+
+    wipe(slot, model)
+    parkArcs()
+    dropBursts()
+
+    model:SetAttribute("SkinHitFx", nil)
+
+    local id = S.pick[slot] or "default"
+    local skin = id ~= "default" and BY[slot] and BY[slot][id]
+    if not skin then
+        model:SetAttribute("WeaponSkin", "default")
+        S.built[slot] = "default"
+        return
+    end
+
+    model:SetAttribute("SkinHitFx", fxOf(slot, id))
+    model:SetAttribute("WeaponSkin", id)
+
+    local pack = RS:FindFirstChild("SaimaiWeaponModels")
+    local name = skin.templateName
+    local tmpl = pack and type(name) == "string" and pack:FindFirstChild(name)
+    if not tmpl then
+        model:SetAttribute("WeaponSkin", "default")
+        model:SetAttribute("SkinHitFx", nil)
+        S.built[slot] = "default"
+        return warn("[skin] no template " .. tostring(slot) .. "/" .. tostring(id))
+    end
+
+    local src = {}
+    if tmpl:IsA("BasePart") then
+        src[1] = tmpl
+    else
+        for _, d in ipairs(tmpl:GetDescendants()) do
+            if d:IsA("BasePart") then
+                src[#src + 1] = d
+            end
+        end
+    end
+    if #src == 0 then
+        model:SetAttribute("WeaponSkin", "default")
+        model:SetAttribute("SkinHitFx", nil)
+        S.built[slot] = "default"
+        return
+    end
+
+    local m = okFx and FXS.Weapons[slot] and FXS.Weapons[slot].Skins[id]
+    local scale = (tonumber(m and m.MeshScale) or 1)
+        * (tonumber(model:GetAttribute("WeaponScale")) or 1)
+    local pivot = tmpl:GetPivot()
+    local box = Instance.new("Model")
+    local out = {}
+
+    for _, s in ipairs(src) do
+        local p = strip(s)
+        p.Name = TAG
+        p:SetAttribute(TAG, true)
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.CastShadow = false
+        p.Massless = true
+        local lcf = pivot:ToObjectSpace(s.CFrame)
+        p.Size = s.Size * scale
+        p.CFrame = CFrame.new(lcf.Position * scale) * lcf.Rotation
+        p.Parent = box
+        out[#out + 1] = p
+    end
+
+    local centre = box:GetBoundingBox().Position
+    for _, p in ipairs(out) do
+        p.CFrame = vm.CFrame * CFrame.new(-centre) * p.CFrame
+        p.Parent = vm
+    end
+    box:Destroy()
+    vm.Transparency = 1
+
+    for _, p in ipairs(out) do
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = grip
+        w.Part1 = p
+        w.Parent = p
+        p.Anchored = false
+    end
+
+    S.built[slot] = id
+end
+
+CAT.isSkinOwned = function(_, _, id)
+    return type(id) == "string" and id ~= ""
+end
+
+S.equip = function(_, slot, id)
+    if not alive()
+        or type(slot) ~= "string"
+        or type(id) ~= "string"
+        or not (BY[slot] and BY[slot][id]) then
+        return false
+    end
+    S.pick[slot] = id
+    local k = SKIN_ATTR[slot]
+    if P:GetAttribute(k) ~= id then
+        P:SetAttribute(k, id)
+    end
+    build(slot)
+    return true
+end
+
+CAT.equipSkin = S.equip
+
+CAT.getEquippedSkin = function(_, weapon)
+    local id = S.pick[weapon]
+    if type(id) == "string" and id ~= "" then
+        return id
+    end
+    return "default"
+end
+
+local function sync(slot, model, want, fx)
+    if model:GetAttribute("WeaponSkin") ~= want then
+        model:SetAttribute("WeaponSkin", want)
+    end
+    if model:GetAttribute("SkinHitFx") ~= fx then
+        model:SetAttribute("SkinHitFx", fx)
+    end
+
+    local vm = model:FindFirstChild("VisualMesh")
+    if vm then
+        if want ~= "default" then
+            if vm.Transparency ~= 1 then
+                vm.Transparency = 1
+            end
+            for _, c in ipairs(vm:GetChildren()) do
+                if c:GetAttribute(TAG) then
+                    if c.Transparency ~= 0 then
+                        c.Transparency = 0
+                    end
+                    if c.LocalTransparencyModifier ~= 0 then
+                        c.LocalTransparencyModifier = 0
+                    end
+                end
+            end
+        end
+    end
+
+    local fb = model:FindFirstChild("ClientVisualMesh")
+    if fb then
+        local t = want ~= "default" and 1 or 0
+        if fb.Transparency ~= t then
+            fb.Transparency = t
+        end
+        if fb.LocalTransparencyModifier ~= t then
+            fb.LocalTransparencyModifier = t
+        end
+    end
+end
+
+local seen = setmetatable({}, { __mode = "k" })
+
+local function watch(slot, model)
+    if seen[model] then
+        return
+    end
+    seen[model] = true
+    local function bump()
+        local want = S.pick[slot] or "default"
+        sync(slot, model, want, want ~= "default" and fxOf(slot, want) or nil)
+    end
+    model:GetAttributeChangedSignal("WeaponSkin"):Connect(bump)
+    model:GetAttributeChangedSignal("SkinHitFx"):Connect(bump)
+end
+
+local function onChar(ch)
+    if not ch then
+        return
+    end
+    hook(ch.ChildAdded:Connect(function(c)
+        if not alive() then
+            return
+        end
+        for slot, name in pairs(SLOTS) do
+            if c.Name == name then
+                task.delay(0.1, build, slot)
+            end
+        end
+    end))
+end
+
+onChar(P.Character)
+hook(P.CharacterAdded:Connect(function(ch)
+    task.wait(0.3)
+    if not alive() then
+        return
+    end
+    onChar(ch)
+    for slot in pairs(SLOTS) do
+        build(slot)
+    end
+end))
+
+local acc = 0
+local beat
+beat = RUN.Heartbeat:Connect(function(dt)
+    if not alive() then
+        beat:Disconnect()
+        return
+    end
+    acc = acc + dt
+    if acc < TICK then
+        return
+    end
+    acc = 0
+
+    local ch = P.Character
+    if not ch then
+        return
+    end
+
+    for slot, name in pairs(SLOTS) do
+        local model = ch:FindFirstChild(name)
+        if model then
+            watch(slot, model)
+
+            local want = S.pick[slot] or "default"
+            local on = want ~= "default"
+            local vm = model:FindFirstChild("VisualMesh")
+            local have = false
+
+            if vm then
+                for _, c in ipairs(vm:GetChildren()) do
+                    if c:GetAttribute(TAG) then
+                        have = true
+                        if on then
+                            if c.Transparency ~= 0 then
+                                c.Transparency = 0
+                            end
+                            if c.LocalTransparencyModifier ~= 0 then
+                                c.LocalTransparencyModifier = 0
+                            end
+                        end
+                    end
+                end
+            end
+
+            if not on then
+                if have or S.built[slot] ~= "default" then
+                    wipe(slot, model)
+                    parkArcs()
+                end
+            elseif not have or S.built[slot] ~= want then
+                build(slot)
+            elseif vm and vm.Transparency ~= 1 then
+                vm.Transparency = 1
+            end
+
+            local fx = on and fxOf(slot, want) or nil
+
+            if model:GetAttribute("WeaponSkin") ~= want then
+                model:SetAttribute("WeaponSkin", want)
+            end
+            if model:GetAttribute("SkinHitFx") ~= fx then
+                model:SetAttribute("SkinHitFx", fx)
+            end
+
+            local fb = model:FindFirstChild("ClientVisualMesh")
+            if fb then
+                local t = on and 1 or 0
+                if fb.Transparency ~= t then
+                    fb.Transparency = t
+                end
+                if fb.LocalTransparencyModifier ~= t then
+                    fb.LocalTransparencyModifier = t
+                end
+            end
+        end
+    end
+end)
+hook(beat)
+
+function S.cleanup()
+    for _, c in ipairs(S.hooks) do
+        pcall(function()
+            c:Disconnect()
+        end)
+    end
+    S.hooks = {}
+end
+
+local okHit, FX = pcall(function()
+    return require(RS.RainbowUI.SkinHitFx)
+end)
+
+if okHit and type(FX) == "table" and type(FX.play) == "function" then
+    local raw = FX.play
+    local px, py, pz, pat
+    FX.play = function(name, pos, self)
+        if type(name) ~= "string" or typeof(pos) ~= "Vector3" then
+            return
+        end
+        local now = os.clock()
+        local qx = math.floor(pos.X * 100 + 0.5)
+        local qy = math.floor(pos.Y * 100 + 0.5)
+        local qz = math.floor(pos.Z * 100 + 0.5)
+        if pat and S.playName == name
+            and px == qx and py == qy and pz == qz
+            and now - pat < 0.08 then
+            return
+        end
+        pat, px, py, pz = now, qx, qy, qz
+        S.playName = name
+        return raw(name, pos, self)
+    end
+end
+
+local SWING = {
+    batHit = "bat",
+    batHeadCrit = "bat",
+    knifeStab = "knife",
+    knifeStabHeavy = "knife",
+}
+
+local lsfx, lat, lx, ly, lz = nil, 0, 0, 0, 0
+
+local function swing(payload)
+    if not okHit or not alive() or type(payload) ~= "table" then
+        return
+    end
+    local slot = SWING[payload.sfx]
+    if not slot then
+        return
+    end
+    if type(payload.fx) == "string" and payload.fx ~= "" then
+        return
+    end
+
+    local ch = P.Character
+    local model = ch and ch:FindFirstChild(SLOTS[slot])
+    local grip = model and model:FindFirstChild("Handle")
+    if not grip then
+        return
+    end
+
+    local part = payload.part
+    if typeof(part) == "Instance" and part:IsDescendantOf(ch) then
+        return
+    end
+
+    local pos = payload.pos
+    if typeof(pos) ~= "Vector3" then
+        pos = (typeof(part) == "Instance" and part:IsA("BasePart")) and part.Position or nil
+    end
+    if not pos or (grip.Position - pos).Magnitude > REACH then
+        return
+    end
+
+    local now = os.clock()
+    local qx = math.floor(pos.X * 10 + 0.5)
+    local qy = math.floor(pos.Y * 10 + 0.5)
+    local qz = math.floor(pos.Z * 10 + 0.5)
+
+    if lsfx == payload.sfx and now - lat < 0.12 then
+        return
+    end
+    if lsfx == payload.sfx and lx == qx and ly == qy and lz == qz and now - lat < 0.25 then
+        return
+    end
+    lsfx, lat, lx, ly, lz = payload.sfx, now, qx, qy, qz
+
+    local fx = fxOf(slot, S.pick[slot] or "default")
+    if not fx then
+        return
+    end
+
+    if S.hitFxMode ~= "kill" then
+        FX.play(fx, pos, false)
+        return
+    end
+
+    local hum
+    if typeof(part) == "Instance" then
+        local m = part:FindFirstAncestorOfClass("Model")
+        hum = m and m:FindFirstChildOfClass("Humanoid")
+    end
+    if not hum or hum.Health <= 0 then
+        FX.play(fx, pos, false)
+        return
+    end
+    task.delay(0.18, function()
+        if hum.Parent and hum.Health <= 0 then
+            FX.play(fx, pos, false)
+        end
+    end)
+end
+
+S.hitFxMode = "kill"
+S.setHitFxMode = function(mode)
+    if mode == "hit" or mode == "kill" then
+        S.hitFxMode = mode
+        if workspace:GetAttribute("SkinHitFxMode") ~= mode then
+            workspace:SetAttribute("SkinHitFxMode", mode)
+        end
+    end
+    return S.hitFxMode
+end
+
+do
+    local saved = workspace:GetAttribute("SkinHitFxMode")
+    if saved == "hit" or saved == "kill" then
+        S.hitFxMode = saved
+    else
+        workspace:SetAttribute("SkinHitFxMode", S.hitFxMode)
+    end
+    hook(workspace:GetAttributeChangedSignal("SkinHitFxMode"):Connect(function()
+        local v = workspace:GetAttribute("SkinHitFxMode")
+        if v == "hit" or v == "kill" then
+            S.hitFxMode = v
+        end
+    end))
+end
+
+local reliable = RS:FindFirstChild("CombatRemote")
+if reliable and reliable:IsA("RemoteEvent") then
+    hook(reliable.OnClientEvent:Connect(function(kind, payload)
+        if kind == "combatSfx" then
+            swing(payload)
+        end
+    end))
+end
+
+local fast = RS:FindFirstChild("SaimaiSfxUnreliable")
+if fast and fast:IsA("UnreliableRemoteEvent") then
+    hook(fast.OnClientEvent:Connect(swing))
+end
+
+local function snapshot(slot)
+    local ch = P.Character
+    local model = ch and ch:FindFirstChild(SLOTS[slot])
+    if not model then
+        return string.format("%-6s -", slot)
+    end
+    local vm = model:FindFirstChild("VisualMesh")
+    local clones, aura = 0, 0
+    if vm then
+        for _, c in ipairs(vm:GetChildren()) do
+            if c:GetAttribute(TAG) then
+                clones = clones + 1
+            elseif c.Name == "FivemAura" then
+                aura = aura + 1
+            end
+        end
+    end
+    return string.format("%-6s pick=%-9s attr=%-9s skin=%-9s fx=%-10s clones=%d aura=%d mesh=%.0f",
+        slot,
+        tostring(S.pick[slot]),
+        tostring(P:GetAttribute(SKIN_ATTR[slot])),
+        tostring(model:GetAttribute("WeaponSkin")),
+        tostring(model:GetAttribute("SkinHitFx")),
+        clones, aura, vm and vm.Transparency or -1)
+end
+
+function S.verify()
+    local rows = { string.format("[skin] gen=%d mode=%s", S.gen, S.hitFxMode) }
+    for slot in pairs(SLOTS) do
+        rows[#rows + 1] = snapshot(slot)
+    end
+    local f = workspace:FindFirstChild(ARC)
+    if f then
+        local live = 0
+        for _, c in ipairs(f:GetChildren()) do
+            if c:IsA("BasePart") and c.Transparency < 1 then
+                live = live + 1
+            end
+        end
+        rows[#rows + 1] = "arcs   live=" .. live .. "/" .. #f:GetChildren()
+    end
+    return table.concat(rows, "\n")
+end
+
+S.build    = build
+S.track    = swing
+_G.SAIMAI_SKIN_UNLOCK = S
+
+for slot, k in pairs(SKIN_ATTR) do
+    local cur = P:GetAttribute(k)
+    local id = (type(cur) == "string" and cur ~= "") and cur or "default"
+    S.pick[slot] = (BY[slot] and BY[slot][id]) and id or "default"
+end
+
+for slot in pairs(SLOTS) do
+    build(slot)
+end
+
+task.wait(0.3)
+
+local line = {}
+for slot, k in pairs(SKIN_ATTR) do
+    local w
+    for _, x in ipairs(CAT.Weapons) do
+        if x.id == slot then
+            w = x
+            break
+        end
+    end
+    line[#line + 1] = string.format("  %s %s  %d/%d",
+        slot, S.pick[slot],
+        w and #CAT.getVisibleSkins(P, w) or 0,
+        w and #w.skins or 0)
+end
+print(table.concat(line, "\n"))
