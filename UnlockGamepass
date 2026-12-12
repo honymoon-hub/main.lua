@@ -1,0 +1,400 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local options = {
+	unlockAll = true,
+	passes = {
+		vip = true,
+		speed = true,
+		bag = true,
+		petbag = true,
+		autoskip = true,
+		drops = true,
+		instantcrest = true,
+	},
+	forceMaxSpeed = true,
+	skipSummonAnimations = true,
+	crestTargetRarity = 3,
+	showUnlockBanner = true,
+}
+
+local localPlayer = Players.LocalPlayer
+while not localPlayer do
+	task.wait(0.1)
+	localPlayer = Players.LocalPlayer
+end
+
+do
+	local startTime = os.clock()
+	while not game:IsLoaded() and (os.clock() - startTime) < 8 do
+		task.wait(0.1)
+	end
+end
+
+local runtime = (type(getgenv) == "function" and getgenv()) or _G
+if type(runtime.gamepassUnlocker) == "table" and type(runtime.gamepassUnlocker.reset) == "function" then
+	pcall(runtime.gamepassUnlocker.reset)
+end
+
+local cache = runtime.gamepassUnlocker or {}
+runtime.gamepassUnlocker = cache
+
+local function useDefaultIdentity()
+	pcall(function()
+		if type(setthreadidentity) == "function" then
+			setthreadidentity(8)
+		end
+	end)
+end
+
+local function runAsClient(callback, ...)
+	if type(callback) ~= "function" then
+		return false, "invalid callback"
+	end
+
+	local hasGetter = type(getthreadidentity) == "function"
+	local hasSetter = type(setthreadidentity) == "function"
+	local previousIdentity = hasGetter and select(2, pcall(getthreadidentity)) or 8
+	if type(previousIdentity) ~= "number" then
+		previousIdentity = 8
+	end
+
+	if hasSetter and previousIdentity ~= 2 then
+		pcall(setthreadidentity, 2)
+	end
+
+	local ok, first, second, third = pcall(callback, ...)
+
+	if hasSetter and previousIdentity ~= 2 then
+		pcall(setthreadidentity, previousIdentity)
+	end
+
+	return ok, first, second, third
+end
+
+local function tryRequire(moduleScript)
+	if not moduleScript then
+		return nil
+	end
+	local ok, loaded = pcall(require, moduleScript)
+	if ok and type(loaded) == "table" then
+		return loaded
+	end
+	return nil
+end
+
+local sharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local clientFolder = ReplicatedStorage:WaitForChild("Client")
+local netModule = require(sharedFolder:WaitForChild("Net"))
+local defsModule = require(sharedFolder:WaitForChild("Defs"))
+local crestsModule = require(sharedFolder:WaitForChild("Crests"))
+
+local uiModule = require(clientFolder:WaitForChild("UI"))
+local clockModule = require(clientFolder:WaitForChild("Clock"))
+local shopUI = tryRequire(clientFolder:FindFirstChild("ShopUI"))
+local crestsUI = tryRequire(clientFolder:FindFirstChild("CrestsUI"))
+local moreUI = tryRequire(clientFolder:FindFirstChild("MoreUI"))
+
+local passCatalog = (type(defsModule.GamePasses) == "table" and #defsModule.GamePasses > 0) and defsModule.GamePasses or {
+	{ key = "vip", id = 2075926651 },
+	{ key = "speed", id = 2075380687 },
+	{ key = "bag", id = 2075980738 },
+	{ key = "petbag", id = 2075542770 },
+	{ key = "autoskip", id = 2074504677 },
+	{ key = "drops", id = 2094393419 },
+	{ key = "instantcrest", id = 2100116130 },
+}
+
+local originals = cache.originals or {}
+cache.originals = originals
+if not originals.hasPass then originals.hasPass = defsModule.HasPass end
+if not originals.onData then originals.onData = uiModule.OnData end
+if not originals.setClock then originals.setClock = clockModule.set end
+if not originals.showSpeed then originals.showSpeed = uiModule.ShowSpeed end
+if crestsUI and not originals.instantCrest then originals.instantCrest = crestsUI.Instant end
+
+if cache.originalVipTag == nil then
+	local attrOk, vipAttrValue = pcall(function()
+		return localPlayer:GetAttribute("VIP")
+	end)
+	cache.originalVipTag = (attrOk and vipAttrValue == true)
+end
+
+local active = true
+local lastProfile = nil
+local updatingSpeed = false
+local crestBusy = false
+
+local function hasPassEnabled(passKey)
+	if not active or type(passKey) ~= "string" then
+		return false
+	end
+	return options.unlockAll or (options.passes[passKey] == true)
+end
+
+local function isPlayerProfile(profile)
+	if type(profile) ~= "table" then
+		return false
+	end
+	if profile == lastProfile then
+		return true
+	end
+	local ok, currentProfile = pcall(uiModule.Data)
+	if ok and profile == currentProfile then
+		return true
+	end
+	return rawget(profile, "passes") ~= nil and rawget(profile, "gems") ~= nil
+end
+
+local function syncProfilePasses(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+
+	if cache.ownedPasses == nil or profile ~= lastProfile then
+		cache.ownedPasses = type(profile.passOwn) == "table" and table.clone(profile.passOwn) or {}
+		cache.passIds = type(profile.passes) == "table" and table.clone(profile.passes) or {}
+		lastProfile = profile
+	end
+
+	local ownedMap = cache.ownedPasses or {}
+	local passList = cache.passIds or {}
+
+	if type(profile.passOwn) ~= "table" then
+		profile.passOwn = {}
+	end
+	for key, owned in pairs(ownedMap) do
+		profile.passOwn[key] = owned
+	end
+
+	local rebuiltIds, seenIds = {}, {}
+	for _, rawId in ipairs(passList) do
+		local numericId = tonumber(rawId)
+		if numericId and not seenIds[numericId] then
+			seenIds[numericId] = true
+			table.insert(rebuiltIds, numericId)
+		end
+	end
+
+	local unlockedCount = 0
+	for _, entry in ipairs(passCatalog) do
+		local enabled = hasPassEnabled(entry.key)
+		if enabled then
+			profile.passOwn[entry.key] = true
+			if entry.id and entry.id ~= 0 and not seenIds[entry.id] then
+				seenIds[entry.id] = true
+				table.insert(rebuiltIds, entry.id)
+			end
+		end
+		if enabled or ownedMap[entry.key] == true then
+			unlockedCount += 1
+		end
+	end
+	profile.passes = rebuiltIds
+
+	if hasPassEnabled("autoskip") and options.skipSummonAnimations then
+		profile.opts = type(profile.opts) == "table" and profile.opts or {}
+		profile.opts.skipSummon = true
+		profile.opts.hideSummon = true
+	end
+	if hasPassEnabled("speed") and options.forceMaxSpeed then
+		profile.speed = defsModule.Speeds or 3
+	end
+
+	pcall(function()
+		localPlayer:SetAttribute("VIP", hasPassEnabled("vip") or (cache.originalVipTag == true))
+	end)
+
+	return unlockedCount
+end
+
+local function callRemote(remoteName, ...)
+	local args = { ... }
+	return pcall(function()
+		return netModule.Func(remoteName):InvokeServer(table.unpack(args))
+	end)
+end
+
+local function showNotice(message)
+	if uiModule.toast then
+		pcall(runAsClient, uiModule.toast, message)
+	end
+end
+
+local function processCrestQueue(fighterKey, totalRolls, targetRarity)
+	if crestBusy then
+		return
+	end
+	crestBusy = true
+
+	task.spawn(function()
+		useDefaultIdentity()
+		local ok, profile = runAsClient(uiModule.Data)
+		if not ok or type(profile) ~= "table" then
+			crestBusy = false
+			return
+		end
+
+		if profile.crestPending then
+			crestBusy = false
+			showNotice("RESOLVE PENDING CREST FIRST")
+			if crestsUI and crestsUI.WatchPending then
+				runAsClient(crestsUI.WatchPending)
+			end
+			return
+		end
+
+		local bulkOk, bulkResult = callRemote("Crest", "bulk", { fighterKey, totalRolls })
+		if bulkOk and type(bulkResult) == "table" and bulkResult.ok then
+			crestBusy = false
+			runAsClient(originals.onData, profile)
+			return
+		end
+
+		for _ = 1, totalRolls do
+			if not active then
+				break
+			end
+			local rollOk, response = callRemote("Crest", "auto", { fighterKey, targetRarity })
+			if not rollOk or type(response) ~= "table" or not response.ok then
+				break
+			end
+			local result = response.res
+			if type(result) == "table" then
+				if result.hit then
+					if result.pending and not (type(profile.crests) == "table" and profile.crests[fighterKey]) then
+						callRemote("Crest", "replace")
+					end
+					break
+				end
+				if result.out then
+					break
+				end
+			end
+			task.wait(0.03)
+		end
+
+		crestBusy = false
+		local refreshOk, freshProfile = runAsClient(uiModule.Data)
+		if refreshOk and type(freshProfile) == "table" then
+			local offlineReward = freshProfile.offline
+			freshProfile.offline = nil
+			runAsClient(originals.onData, freshProfile)
+			freshProfile.offline = offlineReward
+		end
+	end)
+end
+
+defsModule.HasPass = function(profile, passKey)
+	if hasPassEnabled(passKey) and isPlayerProfile(profile) then
+		return true
+	end
+	return originals.hasPass(profile, passKey)
+end
+
+uiModule.OnData = function(profile, ...)
+	if active and type(profile) == "table" then
+		syncProfilePasses(profile)
+	end
+	local ok, first, second = runAsClient(originals.onData, profile, ...)
+	if not ok then
+		warn("UI.OnData error:", first)
+	end
+	if active and hasPassEnabled("speed") and options.forceMaxSpeed then
+		updatingSpeed = true
+		runAsClient(originals.setClock, defsModule.Speeds or 3)
+		runAsClient(originals.showSpeed, defsModule.Speeds or 3)
+		updatingSpeed = false
+	end
+	return first, second
+end
+
+clockModule.set = function(speedValue, ...)
+	if active and not updatingSpeed and hasPassEnabled("speed") and options.forceMaxSpeed then
+		speedValue = defsModule.Speeds or 3
+	end
+	return originals.setClock(speedValue, ...)
+end
+
+uiModule.ShowSpeed = function(speedValue, ...)
+	if active and not updatingSpeed and hasPassEnabled("speed") and options.forceMaxSpeed then
+		speedValue = defsModule.Speeds or 3
+	end
+	return originals.showSpeed(speedValue, ...)
+end
+
+if crestsUI and originals.instantCrest then
+	crestsUI.Instant = function(fighterKey, rollAmount)
+		local realOwned = cache.ownedPasses or {}
+		if not active or realOwned.instantcrest == true or not hasPassEnabled("instantcrest") then
+			return originals.instantCrest(fighterKey, rollAmount)
+		end
+
+		local count = math.clamp(math.floor(tonumber(rollAmount) or 0), 1, tonumber(crestsModule.BulkMax) or 10000)
+		local ok, profile = runAsClient(uiModule.Data)
+		local tokenCount = (ok and type(profile) == "table" and tonumber(profile.crestTokens)) or 0
+		local tokenCost = count * (tonumber(crestsModule.RollCost) or 1)
+		if tokenCount < tokenCost then
+			showNotice("NOT ENOUGH CREST TOKENS")
+			return
+		end
+		processCrestQueue(fighterKey, count, options.crestTargetRarity)
+	end
+end
+
+local dataOk, initialProfile = runAsClient(uiModule.Data)
+local totalUnlocked = 0
+if dataOk and type(initialProfile) == "table" then
+	totalUnlocked = syncProfilePasses(initialProfile)
+	local offlineReward = initialProfile.offline
+	initialProfile.offline = nil
+	runAsClient(originals.onData, initialProfile)
+	initialProfile.offline = offlineReward
+
+	if shopUI and shopUI.Refresh then runAsClient(shopUI.Refresh) end
+	if uiModule.RefreshAutoSkip then runAsClient(uiModule.RefreshAutoSkip) end
+	if crestsUI and crestsUI.OnData then runAsClient(crestsUI.OnData, initialProfile) end
+	if moreUI and moreUI.OnData then runAsClient(moreUI.OnData, initialProfile) end
+end
+
+if hasPassEnabled("speed") and options.forceMaxSpeed then
+	updatingSpeed = true
+	runAsClient(originals.setClock, defsModule.Speeds or 3)
+	runAsClient(originals.showSpeed, defsModule.Speeds or 3)
+	updatingSpeed = false
+end
+
+if options.showUnlockBanner and totalUnlocked > 0 and uiModule.PassBought then
+	runAsClient(uiModule.PassBought, { key = "all", name = "ALL GAMEPASSES" })
+end
+
+cache.reset = function()
+	active = false
+	crestBusy = false
+
+	if originals.hasPass then defsModule.HasPass = originals.hasPass end
+	if originals.onData then uiModule.OnData = originals.onData end
+	if originals.setClock then clockModule.set = originals.setClock end
+	if originals.showSpeed then uiModule.ShowSpeed = originals.showSpeed end
+	if crestsUI and originals.instantCrest then crestsUI.Instant = originals.instantCrest end
+
+	local ok, currentProfile = runAsClient(uiModule.Data)
+	if ok and type(currentProfile) == "table" then
+		if type(cache.ownedPasses) == "table" then
+			currentProfile.passOwn = table.clone(cache.ownedPasses)
+		end
+		if type(cache.passIds) == "table" then
+			currentProfile.passes = table.clone(cache.passIds)
+		end
+		local offlineReward = currentProfile.offline
+		currentProfile.offline = nil
+		if originals.onData then
+			runAsClient(originals.onData, currentProfile)
+		end
+		currentProfile.offline = offlineReward
+	end
+
+	pcall(function()
+		localPlayer:SetAttribute("VIP", cache.originalVipTag == true)
+	end)
+end
