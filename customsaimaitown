@@ -1,0 +1,554 @@
+-- ═══════════════════════════════════════════════
+--  CUSTOM · เมืองไซไม · CLEAN EDITION
+--  Bypass / Crit % / Anti-Emo / Auto Heal+Armor / Theme
+-- ═══════════════════════════════════════════════
+if getgenv().TwoK and getgenv().TwoK.Stop then pcall(getgenv().TwoK.Stop) end
+
+local Players = game:GetService("Players")
+local RS      = game:GetService("ReplicatedStorage")
+local TS      = game:GetService("TweenService")
+local UIS     = game:GetService("UserInputService")
+local lp      = Players.LocalPlayer
+
+local Hub = {
+    Running = true,
+    Theme = "Midnight",
+    Flags = {
+        Bypass = true,
+        Crit = true,
+        CritChance = 50,
+        AntiEmo = false,
+        AutoHeal = false,
+        HealPct = 40,
+        AutoArmor = false,
+    },
+    Conns = {},
+    Els = {},
+    Toggles = {},
+    Sliders = {},
+}
+getgenv().TwoK = Hub
+
+local CombatRemote = RS:FindFirstChild("CombatRemote") or RS:WaitForChild("CombatRemote", 10)
+local Pulse        = RS:FindFirstChild("SaimaiIntegrityPulse") or RS:WaitForChild("SaimaiIntegrityPulse", 10)
+
+-- ───────────── THEMES ─────────────
+local ThemeList = {
+    { key="Midnight", name="Midnight", bg=Color3.fromRGB(20,22,28),  card=Color3.fromRGB(31,34,43), stroke=Color3.fromRGB(50,55,68),  accent=Color3.fromRGB(126,152,255), knob=Color3.fromRGB(245,247,255), text=Color3.fromRGB(238,242,250), sub=Color3.fromRGB(146,155,175), track=Color3.fromRGB(50,55,68) },
+    { key="Christmas",name="Christmas",  bg=Color3.fromRGB(15,32,24),  card=Color3.fromRGB(24,46,33), stroke=Color3.fromRGB(58,104,72), accent=Color3.fromRGB(230,66,66),   knob=Color3.fromRGB(255,255,255), text=Color3.fromRGB(244,255,248), sub=Color3.fromRGB(158,200,175), track=Color3.fromRGB(40,72,54),  snow=true },
+    { key="Ocean",    name="Ocean",  bg=Color3.fromRGB(14,26,34),  card=Color3.fromRGB(20,38,50), stroke=Color3.fromRGB(38,66,84),  accent=Color3.fromRGB(64,196,200),  knob=Color3.fromRGB(235,252,253), text=Color3.fromRGB(232,246,250), sub=Color3.fromRGB(140,175,190), track=Color3.fromRGB(38,66,84) },
+    { key="Sakura",   name="Sakura",   bg=Color3.fromRGB(30,22,28),  card=Color3.fromRGB(44,32,40), stroke=Color3.fromRGB(72,52,64),  accent=Color3.fromRGB(255,158,196), knob=Color3.fromRGB(255,245,250), text=Color3.fromRGB(252,240,246), sub=Color3.fromRGB(190,160,175), track=Color3.fromRGB(72,52,64) },
+}
+local Themes = {}
+for _, t in ipairs(ThemeList) do Themes[t.key] = t end
+
+
+-- ───────────── HELPERS ─────────────
+local function mk(cls, props, parent)
+    local o = Instance.new(cls)
+    for k, v in pairs(props or {}) do
+        if k ~= "Parent" then o[k] = v end
+    end
+    if parent then o.Parent = parent end
+    return o
+end
+local function reg(inst, prop, role)
+    table.insert(Hub.Els, { inst = inst, prop = prop, role = role })
+    return inst
+end
+local function corner(inst, r)
+    mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, inst)
+    return inst
+end
+
+-- ───────────── ROOT ─────────────
+local gui = mk("ScreenGui", {
+    Name = "Saimai Town", ResetOnSpawn = false, IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 99,
+})
+gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+local main = mk("Frame", {
+    Name = "Main", Size = UDim2.fromOffset(360, 496),
+    Position = UDim2.new(0.5, -180, 0.5, -248),
+    BackgroundColor3 = Color3.fromRGB(20,22,28), BorderSizePixel = 0, Active = true,
+}, gui)
+corner(main, 12) reg(main, "BackgroundColor3", "bg")
+reg(mk("UIStroke", { Thickness = 1, Color = Color3.fromRGB(50,55,68) }, main), "Color", "stroke")
+
+-- header
+local header = mk("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundTransparency = 1, Active = true }, main)
+local dot = mk("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(16, 20),
+    BackgroundColor3 = Color3.fromRGB(126,152,255), BorderSizePixel = 0 }, header)
+corner(dot, 4) reg(dot, "BackgroundColor3", "accent")
+
+local title = mk("TextLabel", {
+    Text = "Saimai Town", Position = UDim2.fromOffset(30, 8), Size = UDim2.fromOffset(200, 18),
+    BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(238,242,250),
+}, header)
+reg(title, "TextColor3", "text")
+
+local subtitle = mk("TextLabel", {
+    Text = "เมืองไซไม · clean edition", Position = UDim2.fromOffset(30, 26), Size = UDim2.fromOffset(200, 14),
+    BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(146,155,175),
+}, header)
+reg(subtitle, "TextColor3", "sub")
+
+local function headerBtn(txt, xoff)
+    local b = mk("TextButton", {
+        Text = txt, Size = UDim2.fromOffset(24, 24), Position = UDim2.new(1, xoff, 0, 12),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 14,
+        TextColor3 = Color3.fromRGB(146,155,175), AutoButtonColor = false,
+    }, header)
+    reg(b, "TextColor3", "sub")
+    return b
+end
+local btnMin   = headerBtn("–", -58)
+local btnClose = headerBtn("✕", -30)
+
+-- drag (mouse + touch)
+local dragging, dragStart, startPos = false, nil, nil
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging  = true
+        dragStart = input.Position
+        startPos  = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        local d = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end
+end))
+
+-- scroll body
+local scroll = mk("ScrollingFrame", {
+    Position = UDim2.new(0, 0, 0, 48), Size = UDim2.new(1, 0, 1, -48),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+    CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollBarImageColor3 = Color3.fromRGB(80,88,105),
+}, main)
+reg(scroll, "ScrollBarImageColor3", "track")
+
+local body = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, scroll)
+mk("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+mk("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 10),
+    PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, body)
+
+local function section(txt)
+    local s = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Color3.fromRGB(31,34,43), BorderSizePixel = 0 }, body)
+    corner(s, 10) reg(s, "BackgroundColor3", "card")
+    reg(mk("UIStroke", { Thickness = 1, Color = Color3.fromRGB(50,55,68) }, s), "Color", "stroke")
+    mk("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, s)
+    mk("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, s)
+    local h = mk("TextLabel", {
+        Text = txt, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold, TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(146,155,175),
+    }, s)
+    reg(h, "TextColor3", "sub")
+    return s
+end
+
+-- ───────────── WIDGETS ─────────────
+local function Toggle(sec, cfg)
+    local row = mk("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, sec)
+    local lbl = mk("TextLabel", {
+        Text = cfg.Name, Size = UDim2.new(1, -56, 1, 0), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamMedium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(238,242,250),
+    }, row)
+    reg(lbl, "TextColor3", "text")
+
+    local sw = mk("Frame", { Size = UDim2.fromOffset(40, 22), Position = UDim2.new(1, -40, 0.5, -11),
+        BackgroundColor3 = Color3.fromRGB(50,55,68), BorderSizePixel = 0 }, row)
+    corner(sw, 11) reg(sw, "BackgroundColor3", "track")
+    local knob = mk("Frame", { Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = Color3.fromRGB(245,247,255), BorderSizePixel = 0 }, sw)
+    corner(knob, 8) reg(knob, "BackgroundColor3", "knob")
+
+    local state = cfg.Default == true
+    local function render(animate)
+        local target = state and UDim2.fromOffset(21, 3) or UDim2.fromOffset(3, 3)
+        local col = state and Themes[Hub.Theme].accent or Themes[Hub.Theme].track
+        if animate then
+            TS:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad), { Position = target }):Play()
+            TS:Create(sw, TweenInfo.new(0.16), { BackgroundColor3 = col }):Play()
+        else
+            knob.Position = target
+            sw.BackgroundColor3 = col
+        end
+    end
+    render(false)
+    table.insert(Hub.Toggles, render)
+
+    local btn = mk("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" }, row)
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        render(true)
+        if cfg.Callback then task.spawn(cfg.Callback, state) end
+    end)
+    if cfg.Callback then task.spawn(cfg.Callback, state) end
+    return row
+end
+
+local function Slider(sec, cfg)
+    local row = mk("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1 }, sec)
+    local lbl = mk("TextLabel", {
+        Text = cfg.Name, Size = UDim2.new(1, -70, 0, 16), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamMedium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(238,242,250),
+    }, row)
+    reg(lbl, "TextColor3", "text")
+
+    local val = mk("TextLabel", {
+        Text = "0", Size = UDim2.fromOffset(70, 16), Position = UDim2.new(1, -70, 0, 0),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(126,152,255),
+    }, row)
+    reg(val, "TextColor3", "accent")
+
+    local track = mk("Frame", { Size = UDim2.new(1, 0, 0, 6), Position = UDim2.new(0, 0, 0, 30),
+        BackgroundColor3 = Color3.fromRGB(50,55,68), BorderSizePixel = 0 }, row)
+    corner(track, 3) reg(track, "BackgroundColor3", "track")
+
+    local fill = mk("Frame", { Size = UDim2.fromScale(0, 1),
+        BackgroundColor3 = Color3.fromRGB(126,152,255), BorderSizePixel = 0 }, track)
+    corner(fill, 3) reg(fill, "BackgroundColor3", "accent")
+
+    local knob = mk("Frame", { Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.fromRGB(245,247,255), BorderSizePixel = 0 }, track)
+    corner(knob, 6) reg(knob, "BackgroundColor3", "knob")
+
+    local min, max = cfg.Min or 0, cfg.Max or 100
+    local current  = cfg.Default or min
+
+    local function paint()
+        local a = (current - min) / math.max(1, (max - min))
+        fill.Size = UDim2.new(a, 0, 1, 0)
+        knob.Position = UDim2.new(a, 0, 0.5, 0)
+        val.Text = tostring(current) .. (cfg.Suffix or "")
+    end
+    local function setVal(v, fire)
+        current = math.clamp(math.floor(v + 0.5), min, max)
+        paint()
+        if fire and cfg.Callback then task.spawn(cfg.Callback, current) end
+    end
+    paint()
+    table.insert(Hub.Sliders, paint)
+
+    local press = mk("TextButton", { Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 0, 22),
+        BackgroundTransparency = 1, Text = "" }, row)
+    local isDrag = false
+    local function fromX(x)
+        local rel = (x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X)
+        return min + math.clamp(rel, 0, 1) * (max - min)
+    end
+    press.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            isDrag = true
+            setVal(fromX(input.Position.X), true)
+        end
+    end)
+    table.insert(Hub.Conns, UIS.InputChanged:Connect(function(input)
+        if not isDrag then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            setVal(fromX(input.Position.X), true)
+        end
+    end))
+    table.insert(Hub.Conns, UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            isDrag = false
+        end
+    end))
+    if cfg.Callback then task.spawn(cfg.Callback, current) end
+    return row
+end
+
+local secBypass = section("· ANTI-CHEAT")
+Toggle(secBypass, { Name = "Bypass ", Default = true,
+    Callback = function(v) Hub.Flags.Bypass = v end })
+
+local secCrit = section("· CRIT")
+Toggle(secCrit, { Name = "เปิดระบบคริ", Default = true,
+    Callback = function(v) Hub.Flags.Crit = v end })
+Slider(secCrit, { Name = "โอกาสคริ", Min = 0, Max = 100, Default = 50, Suffix = "%",
+    Callback = function(v) Hub.Flags.CritChance = v end })
+
+local secEmo = section("· ANTI-EMO")
+Toggle(secEmo, { Name = "กันอีโมของมีด", Default = false,
+    Callback = function(v) Hub.Flags.AntiEmo = v end })
+
+local secAuto = section("· AUTO")
+Toggle(secAuto, { Name = "ปั้มยาออโต้ (HP ต่ำ)", Default = false,
+    Callback = function(v) Hub.Flags.AutoHeal = v end })
+Slider(secAuto, { Name = "ปั้มยาเมื่อ HP ต่ำกว่า", Min = 10, Max = 90, Default = 40, Suffix = "%",
+    Callback = function(v) Hub.Flags.HealPct = v end })
+Toggle(secAuto, { Name = "ใส่เกราะออโต้", Default = false,
+    Callback = function(v) Hub.Flags.AutoArmor = v end })
+
+local secTheme = section("  · THEME")
+local grid = mk("Frame", { Size = UDim2.new(1, 0, 0, 76), BackgroundTransparency = 1 }, secTheme)
+mk("UIGridLayout", { CellSize = UDim2.new(0.5, -4, 0, 32), CellPadding = UDim2.new(0, 8, 0, 8) }, grid)
+
+local themeBtns = {}
+for _, t in ipairs(ThemeList) do
+    local b = mk("TextButton", {
+        Text = t.name, BackgroundColor3 = t.card, BorderSizePixel = 0,
+        Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = t.text, AutoButtonColor = false,
+    }, grid)
+    corner(b, 8)
+    local stroke = mk("UIStroke", { Thickness = 1, Color = t.stroke }, b)
+    b.MouseButton1Click:Connect(function() Hub.ApplyTheme(t.key) end)
+    table.insert(themeBtns, { btn = b, theme = t, stroke = stroke })
+end
+
+local footer = mk("TextLabel", {
+    Text = "พร้อมใช้งาน", Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(146,155,175),
+}, body)
+reg(footer, "TextColor3", "sub")
+
+local snow = mk("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
+    ClipsDescendants = true, Visible = false, ZIndex = 20 }, main)
+local flakes = {}
+for _ = 1, 16 do
+    local f = mk("TextLabel", {
+        Text = "❄", Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold, TextSize = math.random(10, 16),
+        TextColor3 = Color3.fromRGB(255,255,255), TextTransparency = 0.25, ZIndex = 21,
+        Position = UDim2.new(math.random(), 0, math.random(), 0),
+    }, snow)
+    table.insert(flakes, f)
+    task.spawn(function()
+        while Hub.Running do
+            if snow.Visible then
+                local tw = TS:Create(f, TweenInfo.new(math.random(30, 70) / 10, Enum.EasingStyle.Linear),
+                    { Position = UDim2.new(f.Position.X.Scale, 0, 1, 10) })
+                tw:Play()
+                tw.Completed:Wait()
+                if snow.Visible then f.Position = UDim2.new(math.random(), 0, -0.05, 0) end
+            else
+                task.wait(0.45)
+            end
+        end
+    end)
+end
+
+function Hub.ApplyTheme(key)
+    local t = Themes[key] or Themes.Midnight
+    Hub.Theme = t.key
+    for _, e in ipairs(Hub.Els) do
+        if e.inst and e.inst.Parent then
+            local v = t[e.role]
+            if v then pcall(function() e.inst[e.prop] = v end) end
+        end
+    end
+    for _, r in ipairs(Hub.Toggles) do pcall(r, true) end
+    for _, r in ipairs(Hub.Sliders) do pcall(r) end
+    for _, tb in ipairs(themeBtns) do
+        tb.btn.BackgroundColor3 = tb.theme.card
+        tb.btn.TextColor3      = tb.theme.text
+        tb.stroke.Color        = (tb.theme.key == t.key) and tb.theme.accent or tb.theme.stroke
+        tb.stroke.Thickness    = (tb.theme.key == t.key) and 2 or 1
+    end
+    snow.Visible = t.snow == true and scroll.Visible
+end
+
+local lastCall = { heal = 0, armor = 0 }
+
+local function tryFire(remote, ...)
+    if not remote then return false end
+    local pack = table.pack(...)
+    local ok = pcall(function()
+        remote:FireServer(table.unpack(pack, 1, pack.n))
+    end)
+    return ok
+end
+
+local function doHeal()
+    if tryFire(CombatRemote, "heal", {}) then return true end
+    if tryFire(CombatRemote, "heal") then return true end
+    if tryFire(CombatRemote, "heal", true) then return true end
+    if keypress then pcall(keypress, Enum.KeyCode.Four) end   -- hotbar ยา (เกมยิงเอง)
+    return false
+end
+
+local function doArmor()
+    if tryFire(CombatRemote, "useArmor", {}) then return true end
+    if tryFire(CombatRemote, "useArmor") then return true end
+    if tryFire(CombatRemote, "useArmor", true) then return true end
+    if keypress then pcall(keypress, Enum.KeyCode.Five) end   -- hotbar เกราะ (เกมยิงเอง)
+    return false
+end
+
+local hookNote = "hook OK"
+do
+    local ok, err = pcall(function()
+        local old
+        old = hookmetamethod(game, "__namecall", function(self, ...)
+            if not checkcaller() then
+                return old(self, ...)
+            end
+            if getnamecallmethod() ~= "FireServer" then
+                return old(self, ...)
+            end
+            local H = getgenv().TwoK
+            if not (H and H.Running and H.Flags) then
+                return old(self, ...)
+            end
+
+            -- 1) กลืน flag ของ ClientGuard
+            if H.Flags.Bypass and self == RS:FindFirstChild("SaimaiIntegrityPulse") then
+                local a1 = select(1, ...)
+                if a1 == "flag" then return nil end
+            end
+
+            -- 2) คริ: meleeContact -> batHeadCrit ตาม %
+            if H.Flags.Crit and (H.Flags.CritChance or 0) > 0 and self == RS:FindFirstChild("CombatRemote") then
+                local args = table.pack(...)
+                if args[1] == "meleeContact" and type(args[2]) == "table" then
+                    local payload = args[2]
+                    local target  = payload.target
+                    local nonce   = payload.swingNonce
+                    local me      = Players.LocalPlayer
+                    if typeof(target) == "Instance" and nonce and target ~= me.Character
+                        and me:GetAttribute("SaimaiWeapon") == "bat"
+                        and math.random() * 100 <= H.Flags.CritChance then
+                        local head = target:FindFirstChild("Head") or target:FindFirstChild("HeadVisual")
+                        if head and head:IsA("BasePart") then
+                            local sent = pcall(old, self, "batHeadCrit", {
+                                target = target,
+                                swingNonce = nonce,
+                                hitPt = head.Position,
+                            })
+                            if sent then return end
+                        end
+                    end
+                end
+            end
+
+            return old(self, ...)
+        end)
+        getgenv().__2KNamecall = true
+    end)
+    if not ok then hookNote = "hook ใช้งานไม่ได้: " .. tostring(err) end
+end
+
+-- ───────────── LOOP: anti-emo / auto heal / auto armor ─────────────
+local lastEmo = 0
+
+task.spawn(function()
+    while Hub.Running do
+        if Hub.Flags.AntiEmo or Hub.Flags.AutoHeal or Hub.Flags.AutoArmor then
+            pcall(function()
+                local ch  = lp.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                if not (ch and hum and hum.Health > 0) then return end
+
+                if Hub.Flags.AntiEmo then
+                    local dirty = false
+                    for _, a in ipairs({ "SaimaiRagdoll", "SaimaiFrozen", "SaimaiEmoteActive" }) do
+                        if ch:GetAttribute(a) == true then
+                            ch:SetAttribute(a, false)
+                            dirty = true
+                        end
+                    end
+                    local st = hum:GetState()
+                    if st == Enum.HumanoidStateType.Physics
+                        or st == Enum.HumanoidStateType.FallingDown
+                        or st == Enum.HumanoidStateType.PlatformStanding then
+                        dirty = true
+                    end
+                    if dirty and os.clock() - lastEmo > 0.3 then
+                        lastEmo = os.clock()
+                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+                        tryFire(CombatRemote, "stunRecover")
+                    end
+                end
+
+                if Hub.Flags.AutoHeal and ch:GetAttribute("SaimaiHealing") ~= true then
+                    local pct = hum.Health / math.max(1, hum.MaxHealth) * 100
+                    if pct < Hub.Flags.HealPct and os.clock() - lastCall.heal > 0.8 then
+                        lastCall.heal = os.clock()
+                        doHeal()
+                    end
+                end
+
+                if Hub.Flags.AutoArmor and ch:GetAttribute("SaimaiArmoring") ~= true then
+                    local armor = ch:GetAttribute("SaimaiArmor")
+                    local need = (armor == nil) or (armor == false) or (type(armor) == "number" and armor <= 0)
+                    if need and os.clock() - lastCall.armor > 1.2 then
+                        lastCall.armor = os.clock()
+                        doArmor()
+                    end
+                end
+            end)
+        end
+        task.wait(0.15)
+    end
+end)
+
+task.spawn(function()
+    while Hub.Running do
+        pcall(function()
+            local ch  = lp.Character
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            local hp  = hum and string.format("%d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth)) or "-"
+            local armor = ch and tostring(ch:GetAttribute("SaimaiArmor")) or "-"
+            footer.Text = string.format("HP %s · เกราะ %s · คริ %d%% · %s",
+                hp, armor, Hub.Flags.CritChance or 0, hookNote)
+        end)
+        task.wait(0.4)
+    end
+end)
+
+-- anti-afk
+table.insert(Hub.Conns, lp.Idled:Connect(function()
+    pcall(function()
+        local VU = game:GetService("VirtualUser")
+        VU:CaptureController()
+        VU:ClickButton2(Vector2.new())
+    end)
+end))
+
+-- ───────────── CONTROLS / TEARDOWN ─────────────
+function Hub.Stop()
+    Hub.Running = false
+    for k in pairs(Hub.Flags) do
+        if type(Hub.Flags[k]) == "boolean" then Hub.Flags[k] = false end
+    end
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() gui:Destroy() end)
+    if getgenv().TwoK == Hub then getgenv().TwoK = nil end
+end
+
+local minimized = false
+btnMin.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    scroll.Visible = not minimized
+    btnMin.Text = minimized and "+" or "–"
+    TS:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad),
+        { Size = minimized and UDim2.fromOffset(360, 48) or UDim2.fromOffset(360, 496) }):Play()
+    snow.Visible = (not minimized) and Themes[Hub.Theme].snow == true
+end)
+btnClose.MouseButton1Click:Connect(function() Hub.Stop() end)
+
+table.insert(Hub.Conns, UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Enum.KeyCode.RightControl then
+        main.Visible = not main.Visible
+    end
+end))
+
+Hub.ApplyTheme("Midnight")
+print("Saimai Town ready · " .. hookNote)
