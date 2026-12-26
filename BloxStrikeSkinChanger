@@ -1,0 +1,3696 @@
+--///setup
+local okMain, errMain = xpcall(function()
+    local HttpService = game:GetService("HttpService")
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local UserInputService = game:GetService("UserInputService")
+    local TweenService = game:GetService("TweenService")
+    local CoreGui = game:GetService("CoreGui")
+
+    local LocalPlayer = Players.LocalPlayer
+    local Mouse = LocalPlayer:GetMouse()
+
+    local Env = {
+        Connections = {},
+        IsDestroyed = false,
+    }
+
+    local function track(conn)
+        table.insert(Env.Connections, conn)
+        return conn
+    end
+
+    -- Running game code (module functions, controllers) silently strips this thread's capabilities in some
+    -- executors (Delta): getthreadidentity() still says 8, but afterwards touching our own gethui() GUI throws
+    -- "The current thread cannot access 'Instance' (lacking capability Plugin)". That is what killed every UI
+    -- refresh that ran after the first game call (3D preview, workshop list, case list, profile list...).
+    -- Fix: remember the identity and re-apply it right after every game call.
+    local getIdentity = getthreadidentity or getidentity or getthreadcontext
+    local setIdentity = setthreadidentity or setidentity or setthreadcontext
+
+    local function callRestored(fn, ...)
+        if type(restorefunction) == "function" and type(fn) == "function" and isfunctionhooked and isfunctionhooked(fn) then
+            restorefunction(fn)
+        end
+        local id = 8
+        if getIdentity then
+            local okId, v = pcall(getIdentity)
+            if okId and tonumber(v) then id = tonumber(v) end
+        end
+        local res = table.pack(pcall(fn, ...))
+        if setIdentity then pcall(setIdentity, id) end
+        if not res[1] then error(res[2], 0) end
+        return table.unpack(res, 2, res.n)
+    end
+
+    -- Returns (ok, result...) like pcall. callRestored alone only forwards the raw result,
+    -- so destructuring `local ok, val = callRestored(...)` silently dropped the value.
+    local function callSafe(fn, ...)
+        return pcall(callRestored, fn, ...)
+    end
+
+    pcall(function()
+        if _G.__BloxStrikeSkinChangerCleanup then _G.__BloxStrikeSkinChangerCleanup() end
+        if _G.__UnbrandedCleanup then _G.__UnbrandedCleanup() end
+        for _, g in ipairs(CoreGui:GetChildren()) do
+            if g.Name == "unbranded" or g.Name == "BloxStrikeSkinChangerGui" or g.Name == "BloxStrikeCompanionGui" then
+                pcall(function() g:Destroy() end)
+            end
+        end
+    end)
+
+--///modules
+    local Modules = {}
+    local function requireModule(parent, name)
+        local inst = parent:FindFirstChild(name, true)
+        if inst and inst:IsA("ModuleScript") then
+            local ok, res = pcall(require, inst)
+            if ok then return res end
+        end
+        return nil
+    end
+
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local rep = ReplicatedStorage
+    Modules.DataController = requireModule(rep, "DataController")
+    Modules.InventoryController = requireModule(rep, "InventoryController")
+    Modules.Skins = requireModule(rep, "Skins")
+    Modules.Cases = requireModule(rep, "Cases")
+    Modules.Router = requireModule(rep, "Router")
+
+--///theme
+    local C = {
+        BG = Color3.fromRGB(24, 24, 27),
+        SIDE = Color3.fromRGB(18, 18, 20),
+        CARD = Color3.fromRGB(30, 30, 34),
+        CARD_ALT = Color3.fromRGB(36, 36, 42),
+        INPUT = Color3.fromRGB(14, 14, 16),
+        BORDER = Color3.fromRGB(44, 44, 50),
+        BORDER_HI = Color3.fromRGB(65, 65, 75),
+        TEXT = Color3.fromRGB(245, 245, 247),
+        TEXT_DIM = Color3.fromRGB(140, 140, 150),
+        ACCENT = Color3.fromRGB(220, 220, 225),
+        ACCENT_DIM = Color3.fromRGB(40, 40, 48),
+        GOLD = Color3.fromRGB(230, 185, 80),
+        RED = Color3.fromRGB(235, 75, 75),
+        PINK = Color3.fromRGB(215, 80, 150),
+        FONT = Enum.Font.SourceSansBold,
+        FONT_REG = Enum.Font.SourceSans,
+        WEAR_TIERS = {
+            { name = "Factory New", short = "FN", max = 0.07, min = 0.00, sample = 0.035 },
+            { name = "Minimal Wear", short = "MW", max = 0.15, min = 0.07, sample = 0.11 },
+            { name = "Field-Tested", short = "FT", max = 0.38, min = 0.15, sample = 0.26 },
+            { name = "Well-Worn", short = "WW", max = 0.45, min = 0.38, sample = 0.415 },
+            { name = "Battle-Scarred", short = "BS", max = 1.00, min = 0.45, sample = 0.70 },
+        },
+        RARITY_COLORS = {
+            Stock = Color3.fromRGB(170, 170, 175),
+            Blue = Color3.fromRGB(75, 105, 255),
+            Purple = Color3.fromRGB(136, 71, 255),
+            Pink = Color3.fromRGB(211, 44, 230),
+            Red = Color3.fromRGB(235, 75, 75),
+            Special = Color3.fromRGB(255, 215, 0),
+            Yellow = Color3.fromRGB(255, 215, 0),
+        },
+        RARITY_RANK = { Stock = 0, Blue = 1, Purple = 2, Pink = 3, Red = 4, Special = 5, Yellow = 5 },
+    }
+
+--///helpers
+    local Helpers = {}
+    function Helpers.getRarityColor(r)
+        return C.RARITY_COLORS[r] or C.RARITY_COLORS.Stock
+    end
+
+    function Helpers.getWearName(floatVal)
+        local f = tonumber(floatVal) or 0
+        for _, t in ipairs(C.WEAR_TIERS) do
+            if f <= t.max then return t.name, t.short end
+        end
+        return "Battle-Scarred", "BS"
+    end
+
+    function Helpers.cleanSkin(skinName)
+        if type(skinName) ~= "string" then return tostring(skinName or "") end
+        return (string.gsub(skinName, "_PATTERN_%d+$", ""))
+    end
+
+    function Helpers.getThumbAsset(info, floatVal, patternNum)
+        if not info then return "" end
+        if info.type == "Charm" and type(info.charmImages) == "table" and #info.charmImages > 0 then
+            local idx = math.clamp(tonumber(patternNum) or 1, 1, #info.charmImages)
+            local entry = info.charmImages[idx] or info.charmImages[1]
+            if entry and entry.assetId then return entry.assetId end
+        end
+        if Modules.Skins and Modules.Skins.GetWearImageForFloat and floatVal then
+            local ok, img = callSafe(Modules.Skins.GetWearImageForFloat, info, floatVal)
+            if ok and type(img) == "string" and img ~= "" then return img end
+        end
+        if type(info.wearImages) == "table" and #info.wearImages > 0 then
+            local targetWear = Helpers.getWearName(floatVal or 0.05)
+            for _, w in ipairs(info.wearImages) do
+                if w.wear == targetWear and w.assetId then return w.assetId end
+            end
+            if info.wearImages[1] and info.wearImages[1].assetId then
+                return info.wearImages[1].assetId
+            end
+        end
+        return info.imageAssetId or ""
+    end
+
+    local StatusCallbacks = {}
+    local function notifyStatus(msg, col)
+        for _, cb in ipairs(StatusCallbacks) do pcall(cb, msg, col) end
+    end
+
+--///game skins & cases
+    --// Index Game Skins & Cases
+    local Data = {
+        RawSkins = {},
+        RawCases = {},
+        AllSkinsFlat = {},
+        SkinsByWeapon = {},
+        WeaponsByGroup = {
+            ["ALL"] = {}, ["RIFLES"] = {}, ["PISTOLS"] = {}, ["SMG & HEAVY"] = {},
+            ["KNIVES"] = {}, ["GLOVES & WRAPS"] = {}, ["CHARMS"] = {},
+            ["ZEUS & NADES"] = {}, ["BADGES"] = {}, ["ACTIVE"] = {},
+        },
+        Charms = {},
+    }
+
+    do
+        local okS, parsedS = pcall(function() return HttpService:JSONDecode(ReplicatedStorage:GetAttribute("AvaiableSkins") or "{}") end)
+        if okS and type(parsedS) == "table" then Data.RawSkins = parsedS end
+        local okC, parsedC = pcall(function() return HttpService:JSONDecode(ReplicatedStorage:GetAttribute("AvaiableCases") or "[]") end)
+        if okC and type(parsedC) == "table" then Data.RawCases = parsedC end
+
+        local RIFLES = { ["AK-47"]=true, ["M4A4"]=true, ["M4A1-S"]=true, ["AWP"]=true, ["SSG 08"]=true, ["AUG"]=true, ["SG 553"]=true, ["FAMAS"]=true, ["Galil AR"]=true }
+        local PISTOLS = { ["Glock-18"]=true, ["USP-S"]=true, ["Desert Eagle"]=true, ["P250"]=true, ["Five-SeveN"]=true, ["Tec-9"]=true, ["Dual Berettas"]=true, ["R8 Revolver"]=true }
+        local SMG_HEAVY = { ["MAC-10"]=true, ["MP9"]=true, ["P90"]=true, ["Nova"]=true, ["XM1014"]=true, ["MAG-7"]=true, ["Sawed-Off"]=true, ["Negev"]=true }
+        local EXCLUDED = { Case = true, Package = true, ["Name Plate"] = true, Booth = true, C4 = true }
+
+        local function getGroup(wName, sType)
+            if sType == "Melee" then return "KNIVES" end
+            if sType == "Glove" then return "GLOVES & WRAPS" end
+            if sType == "Charm" then return "CHARMS" end
+            if sType == "Badge" then return "BADGES" end
+            if sType == "Grenade" or sType == "Zeus x27" then return "ZEUS & NADES" end
+            if RIFLES[wName] then return "RIFLES" end
+            if PISTOLS[wName] then return "PISTOLS" end
+            if SMG_HEAVY[wName] then return "SMG & HEAVY" end
+            return "ALL"
+        end
+
+        local seen = {}
+        for wName, skinMap in pairs(Data.RawSkins) do
+            if not EXCLUDED[wName] and type(skinMap) == "table" then
+                Data.SkinsByWeapon[wName] = {}
+                for skinKey, info in pairs(skinMap) do
+                    if type(info) == "table" then
+                        local grp = getGroup(wName, info.type or "Weapon")
+                        local entry = {
+                            weapon = wName,
+                            skin = skinKey,
+                            displaySkin = Helpers.cleanSkin(skinKey),
+                            type = info.type or "Weapon",
+                            group = grp,
+                            rarity = info.rarity or "Stock",
+                            floatRange = info.floatRange or { min = 0, max = 1 },
+                            floatChances = info.floatChances or {},
+                            wearImages = info.wearImages or {},
+                            charmImages = info.charmImages or {},
+                            imageAssetId = info.imageAssetId or "",
+                            supportsStatTrak = info.supportsStatTrak == true,
+                            description = info.description or "",
+                            collection = info.collection or "",
+                            info = info,
+                        }
+                        table.insert(Data.AllSkinsFlat, entry)
+                        table.insert(Data.SkinsByWeapon[wName], entry)
+                        seen[grp] = seen[grp] or {}
+                        if not seen[grp][wName] then
+                            seen[grp][wName] = true
+                            table.insert(Data.WeaponsByGroup[grp], wName)
+                        end
+                        seen["ALL"] = seen["ALL"] or {}
+                        if not seen["ALL"][wName] then
+                            seen["ALL"][wName] = true
+                            table.insert(Data.WeaponsByGroup["ALL"], wName)
+                        end
+                    end
+                end
+                table.sort(Data.SkinsByWeapon[wName], function(a, b)
+                    if (a.skin == "Stock") ~= (b.skin == "Stock") then return a.skin == "Stock" end
+                    local ra, rb = C.RARITY_RANK[a.rarity] or 0, C.RARITY_RANK[b.rarity] or 0
+                    if ra ~= rb then return ra > rb end
+                    return a.displaySkin < b.displaySkin
+                end)
+            end
+        end
+
+        table.sort(Data.AllSkinsFlat, function(a, b)
+            local ra, rb = C.RARITY_RANK[a.rarity] or 0, C.RARITY_RANK[b.rarity] or 0
+            if ra ~= rb then return ra > rb end
+            if a.weapon ~= b.weapon then return a.weapon < b.weapon end
+            return a.displaySkin < b.displaySkin
+        end)
+        for _, list in pairs(Data.WeaponsByGroup) do table.sort(list) end
+        for _, entry in ipairs(Data.SkinsByWeapon["Charm"] or {}) do
+            table.insert(Data.Charms, entry)
+        end
+        table.sort(Data.Charms, function(a, b)
+            return (C.RARITY_RANK[a.rarity] or 0) > (C.RARITY_RANK[b.rarity] or 0)
+        end)
+    end
+
+
+--///runtime state
+    local State = {
+        Enabled = true,
+        LiveForceApply = true,
+        InjectToGameMenu = true,
+        SyncCasesToMenuInv = true,
+        AutoSpinPreview = true,
+        ActiveWeapon = "AK-47",
+        SelectedEntry = nil,
+        SelectedCase = nil,
+        SelectedCategory = "ALL",
+        SelectedRarity = "ALL",
+        SearchQuery = "",
+        InspectFloat = 0.015,
+        InspectStatTrak = false,
+        InspectNameTag = "",
+        InspectCharmSkin = "",
+        InspectCharmPattern = 1,
+        InspectCharmPos = 1,
+        Overrides = {
+            Weapons = {},
+            Knife = nil,
+            Glove = nil,
+            Badge = nil,
+        },
+        CaseStash = {},
+        KeyStash = {},
+        Workshop = {
+            ActiveWeapon = "AK-47",
+            ActivePart = "All Parts",
+            WeaponConfigs = {},
+            AuraStyle = "None",
+            AuraIntensity = 1.0,
+            AuraColor = Color3.fromRGB(0, 230, 118),
+            TracerEffect = "None",
+            TracerColor = Color3.fromRGB(0, 255, 230),
+        },
+        ConfigManager = {
+            ActiveProfile = "Default",
+            Profiles = {},
+            DiskFile = "unbranded_BloxStrike_Configs.json",
+            StoragePath = "unbranded_BloxStrike_Configs.json",
+        },
+    }
+
+--///ui primitives
+    local UI = {}
+    function UI.addCorner(p, r)
+        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 4); c.Parent = p; return c
+    end
+    function UI.addStroke(p, col, thick, trans)
+        local s = Instance.new("UIStroke"); s.Color = col or C.BORDER; s.Thickness = thick or 1
+        s.Transparency = trans or 0; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = p; return s
+    end
+    function UI.addGradient(p, topColor, btmColor, rot)
+        local g = Instance.new("UIGradient")
+        g.Color = ColorSequence.new(topColor or Color3.fromRGB(36, 36, 42), btmColor or Color3.fromRGB(22, 22, 26))
+        g.Rotation = rot or 90
+        g.Parent = p
+        return g
+    end
+    function UI.frame(parent, props)
+        local f = Instance.new("Frame")
+        f.BackgroundColor3 = props.Color or C.BG
+        f.BackgroundTransparency = props.Trans or 0
+        f.BorderSizePixel = 0
+        f.Size = props.Size or UDim2.fromScale(1, 1)
+        f.Position = props.Pos or UDim2.fromOffset(0, 0)
+        f.ClipsDescendants = props.Clip or false
+        f.ZIndex = props.Z or 1
+        if props.Name then f.Name = props.Name end
+        f.Parent = parent
+        return f
+    end
+    function UI.label(parent, props)
+        local l = Instance.new("TextLabel")
+        l.BackgroundTransparency = 1
+        l.Font = props.Font or C.FONT
+        l.Text = props.Text or ""
+        l.TextColor3 = props.TextColor or C.TEXT
+        l.TextSize = props.TextSize or 11
+        l.TextXAlignment = props.XAlign or Enum.TextXAlignment.Left
+        l.TextYAlignment = props.YAlign or Enum.TextYAlignment.Center
+        l.Size = props.Size or UDim2.fromScale(1, 1)
+        l.Position = props.Pos or UDim2.fromOffset(0, 0)
+        l.TextWrapped = props.Wrapped or false
+        l.ZIndex = props.Z or 1
+        if props.Name then l.Name = props.Name end
+        l.Parent = parent
+        return l
+    end
+    function UI.button(parent, props)
+        local b = Instance.new("TextButton")
+        b.BackgroundColor3 = props.Color or C.CARD
+        b.BorderSizePixel = 0
+        b.AutoButtonColor = false
+        b.Font = props.Font or C.FONT
+        b.Text = props.Text or ""
+        b.TextColor3 = props.TextColor or C.TEXT
+        b.TextSize = props.TextSize or 11
+        b.Size = props.Size or UDim2.fromOffset(100, 26)
+        b.Position = props.Pos or UDim2.fromOffset(0, 0)
+        b.ZIndex = props.Z or 1
+        if props.Name then b.Name = props.Name end
+        UI.addCorner(b, props.Radius or 3)
+        if props.BorderColor then UI.addStroke(b, props.BorderColor, 1) end
+        b.Parent = parent
+        return b
+    end
+    function UI.cycler(parent, props)
+        local row = UI.frame(parent, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 26) })
+        UI.addStroke(row, C.BORDER, 1); UI.addCorner(row, 2)
+        local titleLbl = UI.label(row, { Text = props.Title or "", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(props.TitleWidth or 80, 26), Pos = UDim2.fromOffset(6, 0) })
+        local prevBtn = UI.button(row, { Text = "<", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(18, 18), Pos = UDim2.fromOffset((props.TitleWidth or 80) + 8, 4) })
+        local valLbl = UI.label(row, { Text = props.Current or "None", TextColor = props.TextColor or C.TEXT, TextSize = 10, XAlign = Enum.TextXAlignment.Center, Size = UDim2.new(1, -((props.TitleWidth or 80) + 56), 1, 0), Pos = UDim2.fromOffset((props.TitleWidth or 80) + 28, 0) })
+        local nextBtn = UI.button(row, { Text = ">", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(18, 18), Pos = UDim2.new(1, -24, 0, 4) })
+
+        local choices = props.Choices or {}
+        local idx = 1
+        for i, c in ipairs(choices) do if c == props.Current then idx = i; break end end
+
+        local function update(newIdx)
+            idx = ((newIdx - 1) % #choices) + 1
+            local sel = choices[idx]
+            valLbl.Text = tostring(sel)
+            if props.OnChanged then props.OnChanged(sel) end
+        end
+
+        track(prevBtn.MouseButton1Click:Connect(function() update(idx - 1) end))
+        track(nextBtn.MouseButton1Click:Connect(function() update(idx + 1) end))
+
+        return {
+            Frame = row,
+            Set = function(val)
+                for i, c in ipairs(choices) do
+                    if c == val then
+                        idx = i
+                        valLbl.Text = tostring(val)
+                        break
+                    end
+                end
+            end,
+            SetChoices = function(newChoices, defaultVal)
+                choices = newChoices
+                idx = 1
+                if defaultVal then
+                    for i, c in ipairs(choices) do if c == defaultVal then idx = i; break end end
+                end
+                valLbl.Text = tostring(choices[idx] or "None")
+            end
+        }
+    end
+    function UI.stepper(parent, props)
+        local row = UI.frame(parent, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 26) })
+        UI.addStroke(row, C.BORDER, 1); UI.addCorner(row, 2)
+        local titleLbl = UI.label(row, { Text = props.Title or "", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(props.TitleWidth or 80, 26), Pos = UDim2.fromOffset(6, 0) })
+        local subBtn = UI.button(row, { Text = "-", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(18, 18), Pos = UDim2.fromOffset((props.TitleWidth or 80) + 8, 4) })
+        local valLbl = UI.label(row, { Text = string.format(props.Format or "%.2f", props.Value or 0), TextColor = props.TextColor or C.TEXT, TextSize = 10, XAlign = Enum.TextXAlignment.Center, Size = UDim2.new(1, -((props.TitleWidth or 80) + 56), 1, 0), Pos = UDim2.fromOffset((props.TitleWidth or 80) + 28, 0) })
+        local addBtn = UI.button(row, { Text = "+", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(18, 18), Pos = UDim2.new(1, -24, 0, 4) })
+
+        local curVal = props.Value or 0
+        local minVal = props.Min or 0
+        local maxVal = props.Max or 100
+        local step = props.Step or 1
+
+        local function setVal(v)
+            curVal = math.clamp(v, minVal, maxVal)
+            valLbl.Text = string.format(props.Format or "%.2f", curVal)
+            if props.OnChanged then props.OnChanged(curVal) end
+        end
+
+        track(subBtn.MouseButton1Click:Connect(function() setVal(curVal - step) end))
+        track(addBtn.MouseButton1Click:Connect(function() setVal(curVal + step) end))
+
+        return {
+            Frame = row,
+            -- Set is silent (just updates the display); the +/- buttons are what fire OnChanged
+            Set = function(v)
+                curVal = math.clamp(v or 0, minVal, maxVal)
+                valLbl.Text = string.format(props.Format or "%.2f", curVal)
+            end
+        }
+    end
+
+--///workshop engine
+    local WorkshopEngine = {}
+    -- Texture wraps. The old built-in asset IDs (Damascus, Tiger Tooth, ...) all fail to load in-game,
+    -- so a texture only appears in the list after it has been verified at runtime (see verifyTextures in the UI).
+    local WorkshopTextures = {
+        ["Damascus Steel"] = "rbxassetid://474261882",
+        ["Tiger Tooth"] = "rbxassetid://474261908",
+        ["Marble Fade"] = "rbxassetid://474261895",
+        ["Crimson Web"] = "rbxassetid://474261869",
+        ["Case Hardened"] = "rbxassetid://474261858",
+        ["Hyper Beast"] = "rbxassetid://135896349",
+        ["Asiimov"] = "rbxassetid://135896328",
+        ["Carbon Fiber"] = "rbxassetid://149272973",
+        ["Galaxy Nebula"] = "rbxassetid://159991195",
+        ["Dragon Lore"] = "rbxassetid://298544976",
+        ["Redline Pattern"] = "rbxassetid://260505298",
+        ["Fade Gradient"] = "rbxassetid://269666016",
+        ["Water Elemental"] = "rbxassetid://260505321",
+        ["Camo Woodland"] = "rbxassetid://149272989",
+        ["Cyber Grid"] = "rbxassetid://258129024",
+    }
+    WorkshopEngine.TextureCandidates = {
+        "Damascus Steel", "Tiger Tooth", "Marble Fade", "Crimson Web", "Case Hardened", "Hyper Beast", "Asiimov",
+        "Carbon Fiber", "Galaxy Nebula", "Dragon Lore", "Redline Pattern", "Fade Gradient", "Water Elemental",
+        "Camo Woodland", "Cyber Grid",
+    }
+    WorkshopEngine.TextureChoices = { "None" }   -- filled with the ones that actually load
+    WorkshopEngine.MaterialChoices = {
+        "Original", "Plastic", "SmoothPlastic", "Metal", "DiamondPlate", "CorrodedMetal", "Foil", "Neon", "ForceField",
+        "Glass", "Ice", "Glacier", "Marble", "Granite", "Basalt", "CrackedLava", "Slate", "Concrete", "Fabric", "Wood", "Salt",
+    }
+    WorkshopEngine.Palette = {
+        Color3.fromRGB(0, 230, 118),  Color3.fromRGB(0, 220, 255),  Color3.fromRGB(0, 130, 255),  Color3.fromRGB(90, 70, 255),  Color3.fromRGB(180, 0, 255),
+        Color3.fromRGB(255, 0, 140),  Color3.fromRGB(255, 30, 80),  Color3.fromRGB(255, 120, 0),  Color3.fromRGB(255, 215, 0),  Color3.fromRGB(70, 255, 0),
+        Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 195, 205), Color3.fromRGB(120, 125, 135), Color3.fromRGB(60, 62, 70),   Color3.fromRGB(15, 15, 20),
+        Color3.fromRGB(150, 10, 25),  Color3.fromRGB(110, 60, 30),  Color3.fromRGB(232, 150, 130), Color3.fromRGB(20, 90, 60),    Color3.fromRGB(40, 50, 120),
+    }
+
+    WorkshopEngine.IgnoredParts = {
+        Hitbox = true,
+        ViewmodelLight = true,
+        Muzzle = true,
+        Flash = true,
+        Light = true,
+        Charm1 = true,
+        Charm2 = true,
+        Charm3 = true,
+        Charm4 = true,
+        CharmBase = true,
+        Casing = true,
+        Shell = true,
+        FakeMag = true,
+        Buckshot = true,
+        Buckshot2 = true,
+        ["Bullet.001"] = true,
+        ["Bullet.002"] = true,
+        ["Bullet.003"] = true,
+        ["Bullet.004"] = true,
+        ["Bullet.005"] = true,
+        ["Bullet.006"] = true,
+        ["Bullet.007"] = true,
+        Speedloader_Part = true,
+        Hinge_Part = true,
+        Hammer_Part = true,
+        Ejector_Part = true,
+        Cylinder_Part = true,
+        Body_Part = true,
+        Spin_Part = true,
+        Pump_Part = true,
+        Handle_Part = true,
+        Shell_Part = true,
+        Mag_Part = true,
+        Bolt_Part = true,
+    }
+
+    function WorkshopEngine.isIgnoredPart(d)
+        if not d or not d:IsA("BasePart") then return true end
+        if WorkshopEngine.IgnoredParts[d.Name] then return true end
+        if string.find(d.Name, "_Part") or string.find(d.Name, "Bullet") or string.find(d.Name, "Charm") or string.find(d.Name, "Casing") or string.find(d.Name, "Shell") then
+            return true
+        end
+        if d.Name == "Hitbox" or d.Name == "ViewmodelLight" or d.Name == "Flash" or d.Name == "Muzzle" or d.Name == "Light" then
+            return true
+        end
+        local orig = d:FindFirstChild("Orig_Props")
+        local origTrans = orig and orig:GetAttribute("Transparency") or d.Transparency
+        if origTrans >= 0.85 then
+            return true
+        end
+        return false
+    end
+
+    function WorkshopEngine.getWeaponParts(wpnName)
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local rep = ReplicatedStorage
+        local wpns = rep:FindFirstChild("Assets") and rep.Assets:FindFirstChild("Weapons")
+        local wObj = wpns and wpns:FindFirstChild(wpnName)
+        local camWpn = wObj and wObj:FindFirstChild("Camera") and wObj.Camera:FindFirstChild("Weapon")
+        if not camWpn then
+            local cam = workspace.CurrentCamera
+            local cur = cam and (cam:FindFirstChild(wpnName) or (cam:FindFirstChild("ViewmodelStash") and cam.ViewmodelStash:FindFirstChild(wpnName)))
+            camWpn = cur and cur:FindFirstChild("Weapon")
+        end
+
+        local parts = { "All Parts" }
+        local seen = {}
+
+        if camWpn then
+            for _, d in ipairs(camWpn:GetDescendants()) do
+                if d:IsA("BasePart") and not WorkshopEngine.isIgnoredPart(d) then
+                    local cleanName = d.Name
+                    if cleanName == "CameraModel6" then cleanName = "Blade" end
+                    if cleanName == "other" and string.find(wpnName, "Knife") then cleanName = "Blade Pivot" end
+                    if not seen[cleanName] then
+                        seen[cleanName] = true
+                        table.insert(parts, cleanName)
+                    end
+                end
+            end
+        end
+
+        if #parts == 1 then
+            table.insert(parts, "Body")
+        end
+        return parts
+    end
+
+    -- ===== Part config model =====
+    -- A part config only stores what the user CHANGED. nil / "Original" / "None" means "leave the game's own look alone".
+    -- (Before, every weapon defaulted to Neon + emerald, which is why everything looked teal on startup.)
+    function WorkshopEngine.newPartCfg()
+        return {
+            Material = "Original",
+            Color = nil,
+            Texture = "None",
+            CustomAssetId = "",
+            Reflectance = nil,
+            Transparency = nil,
+            ColorFx = "None",
+        }
+    end
+
+    function WorkshopEngine.copyPartCfg(src)
+        local c = WorkshopEngine.newPartCfg()
+        if type(src) == "table" then
+            for k, v in pairs(src) do c[k] = v end
+        end
+        return c
+    end
+
+    function WorkshopEngine.getWeaponConfig(wpnName)
+        local cfgs = State.Workshop.WeaponConfigs
+        if not cfgs[wpnName] then
+            cfgs[wpnName] = {
+                Enabled = false,  -- applied to the real in-game viewmodel
+                Dirty = false,    -- user edited something -> preview shows it
+                ["All Parts"] = WorkshopEngine.newPartCfg(),
+            }
+        end
+        return cfgs[wpnName]
+    end
+
+    function WorkshopEngine.getPartConfig(wpnName, partName)
+        local wCfg = WorkshopEngine.getWeaponConfig(wpnName)
+        if partName == "All Parts" then
+            return wCfg["All Parts"]
+        end
+        if wCfg[partName] and type(wCfg[partName]) == "table" then
+            return wCfg[partName]
+        end
+        if partName == "CameraModel6" and wCfg["Blade"] then
+            return wCfg["Blade"]
+        end
+        if partName == "other" and wCfg["Blade Pivot"] then
+            return wCfg["Blade Pivot"]
+        end
+        return wCfg["All Parts"]
+    end
+
+    function WorkshopEngine.setPartProperty(wpnName, partName, prop, val)
+        local wCfg = WorkshopEngine.getWeaponConfig(wpnName)
+        wCfg.Dirty = true
+        if partName == "All Parts" then
+            -- "All Parts" also overwrites every per-part override for this property
+            for _, pData in pairs(wCfg) do
+                if type(pData) == "table" then pData[prop] = val end
+            end
+        else
+            if type(wCfg[partName]) ~= "table" then
+                wCfg[partName] = WorkshopEngine.copyPartCfg(wCfg["All Parts"])
+            end
+            wCfg[partName][prop] = val
+        end
+    end
+
+    function WorkshopEngine.resetWeaponConfig(wpnName)
+        State.Workshop.WeaponConfigs[wpnName] = nil
+        return WorkshopEngine.getWeaponConfig(wpnName)
+    end
+
+    -- Should the 3D preview show the custom style (instead of the plain game model)?
+    function WorkshopEngine.isStyled(wpnName)
+        local wCfg = State.Workshop.WeaponConfigs[wpnName]
+        return wCfg ~= nil and (wCfg.Enabled == true or wCfg.Dirty == true)
+    end
+
+    -- ===== Color effects (animated) =====
+    WorkshopEngine.FxChoices = { "None", "Rainbow Cycle", "Chroma Wave", "Breathing", "Strobe Flash" }
+
+    function WorkshopEngine.fxColor(fx, t, base, p)
+        if fx == "Rainbow Cycle" then
+            return Color3.fromHSV((t * 0.25) % 1, 0.85, 1)
+        elseif fx == "Chroma Wave" then
+            local h = 0
+            for i = 1, #p.Name do h = (h + string.byte(p.Name, i)) % 97 end
+            return Color3.fromHSV((t * 0.2 + h / 97) % 1, 0.9, 1)
+        elseif fx == "Breathing" then
+            local k = 0.3 + 0.7 * ((math.sin(t * 2.2) + 1) / 2)
+            local b = base or Color3.new(1, 1, 1)
+            return Color3.new(b.R * k, b.G * k, b.B * k)
+        elseif fx == "Strobe Flash" then
+            local b = base or Color3.new(1, 1, 1)
+            if math.floor(t * 6) % 2 == 0 then return b end
+            return Color3.new(0.05, 0.05, 0.05)
+        end
+        return base
+    end
+
+    function WorkshopEngine.resolveTexture(pCfg)
+        local id = pCfg.CustomAssetId
+        if type(id) == "string" and id ~= "" then
+            if tonumber(id) then id = "rbxassetid://" .. id end
+            return id
+        end
+        if pCfg.Texture and pCfg.Texture ~= "None" then
+            return WorkshopTextures[pCfg.Texture] or ""
+        end
+        return ""
+    end
+
+    function WorkshopEngine.applyPartStyle(p, pCfg)
+        if not p or not p:IsA("BasePart") or not pCfg or WorkshopEngine.isIgnoredPart(p) then return end
+
+        local hasFx = pCfg.ColorFx and pCfg.ColorFx ~= "None"
+        local customMat = pCfg.Material and pCfg.Material ~= "Original"
+        local customCol = (pCfg.Color ~= nil) or hasFx
+        local texAsset = WorkshopEngine.resolveTexture(pCfg)
+
+        -- Nothing customised for this part -> make sure it looks exactly like the game made it.
+        if not (customMat or customCol or texAsset ~= "" or pCfg.Transparency ~= nil or pCfg.Reflectance ~= nil) then
+            if p:FindFirstChild("Orig_Props") or p:FindFirstChild("SA_Backup") or p:FindFirstChild("WorkshopSA") then
+                WorkshopEngine.restorePartStyle(p)
+            end
+            return
+        end
+
+        local origFolder = p:FindFirstChild("Orig_Props")
+        if not origFolder then
+            origFolder = Instance.new("Folder")
+            origFolder.Name = "Orig_Props"
+            origFolder:SetAttribute("Color", p.Color)
+            origFolder:SetAttribute("Material", p.Material.Name)
+            origFolder:SetAttribute("Transparency", p.Transparency)
+            origFolder:SetAttribute("Reflectance", p.Reflectance)
+            if p:IsA("MeshPart") then origFolder:SetAttribute("TextureID", p.TextureID) end
+            origFolder.Parent = p
+        end
+
+        local origTrans = origFolder:GetAttribute("Transparency")
+        if origTrans and origTrans >= 0.85 then
+            p.Transparency = 1
+            return
+        end
+
+        if customCol then
+            local base = pCfg.Color
+            if hasFx then
+                p.Color = WorkshopEngine.fxColor(pCfg.ColorFx, tick(), base, p) or p.Color
+            elseif base then
+                p.Color = base
+            end
+        end
+        if customMat then
+            local ok, m = pcall(function() return Enum.Material[pCfg.Material] end)
+            if ok and m then p.Material = m end
+        end
+        -- Transparency / Reflectance: nil means "keep the original value"
+        p.Transparency = pCfg.Transparency ~= nil and pCfg.Transparency or origTrans or p.Transparency
+        p.Reflectance = pCfg.Reflectance ~= nil and pCfg.Reflectance or origFolder:GetAttribute("Reflectance") or p.Reflectance
+
+        local sa = p:FindFirstChildOfClass("SurfaceAppearance")
+        local saBackup = p:FindFirstChild("SA_Backup")
+        if not saBackup then
+            saBackup = Instance.new("Folder")
+            saBackup.Name = "SA_Backup"
+            saBackup.Parent = p
+        end
+
+        if texAsset ~= "" then
+            if not sa and saBackup:FindFirstChildOfClass("SurfaceAppearance") then
+                sa = saBackup:FindFirstChildOfClass("SurfaceAppearance")
+                sa.Parent = p
+            end
+            if not sa then
+                sa = Instance.new("SurfaceAppearance")
+                sa.Name = "WorkshopSA"
+                sa.Parent = p
+            end
+            pcall(function() sa.ColorMap = texAsset end)
+            if p:IsA("MeshPart") then pcall(function() p.TextureID = texAsset end) end
+        elseif customMat or customCol then
+            -- the game's own SurfaceAppearance would hide our color/material, so park it (restored on reset)
+            if sa and sa.Parent ~= saBackup and sa.Name ~= "WorkshopSA" then
+                sa.Parent = saBackup
+            elseif sa and sa.Name == "WorkshopSA" then
+                sa:Destroy()
+            end
+            if p:IsA("MeshPart") then pcall(function() p.TextureID = "" end) end
+        end
+    end
+
+    -- Cheap per-frame pass: only recolors parts whose config has a ColorFx
+    function WorkshopEngine.tickFx(root, wpnName, t)
+        local wCfg = State.Workshop.WeaponConfigs[wpnName]
+        if not wCfg then return end
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("BasePart") and not WorkshopEngine.isIgnoredPart(d) then
+                local pCfg = WorkshopEngine.getPartConfig(wpnName, d.Name)
+                if pCfg and pCfg.ColorFx and pCfg.ColorFx ~= "None" then
+                    local c = WorkshopEngine.fxColor(pCfg.ColorFx, t, pCfg.Color, d)
+                    if c then d.Color = c end
+                end
+            end
+        end
+    end
+
+    function WorkshopEngine.hasAnyFx()
+        for _, wCfg in pairs(State.Workshop.WeaponConfigs) do
+            if type(wCfg) == "table" then
+                for _, pData in pairs(wCfg) do
+                    if type(pData) == "table" and pData.ColorFx and pData.ColorFx ~= "None" then return true end
+                end
+            end
+        end
+        return false
+    end
+
+    -- ===== One-click style presets =====
+    WorkshopEngine.Presets = {
+        { name = "Gold Plated",    Material = "Metal",         Color = Color3.fromRGB(255, 200, 70),  Reflectance = 0.40 },
+        { name = "Chrome",         Material = "Metal",         Color = Color3.fromRGB(225, 230, 240), Reflectance = 0.85 },
+        { name = "Rose Gold",      Material = "Metal",         Color = Color3.fromRGB(232, 150, 130), Reflectance = 0.45 },
+        { name = "Obsidian",       Material = "SmoothPlastic", Color = Color3.fromRGB(12, 12, 16),    Reflectance = 0.25 },
+        { name = "Blood Steel",    Material = "Metal",         Color = Color3.fromRGB(150, 10, 25),   Reflectance = 0.30 },
+        { name = "Arctic Ice",     Material = "Ice",           Color = Color3.fromRGB(150, 220, 255), Reflectance = 0.15, Transparency = 0.10 },
+        { name = "Molten Core",    Material = "CrackedLava",   Color = Color3.fromRGB(255, 90, 10) },
+        { name = "Neon Tron",      Material = "Neon",          Color = Color3.fromRGB(0, 220, 255) },
+        { name = "Toxic Waste",    Material = "Neon",          Color = Color3.fromRGB(90, 255, 30) },
+        { name = "Candy Pop",      Material = "SmoothPlastic", Color = Color3.fromRGB(255, 90, 175),  Reflectance = 0.20 },
+        { name = "Ghost Glass",    Material = "Glass",         Color = Color3.fromRGB(200, 230, 255), Reflectance = 0.10, Transparency = 0.45 },
+        { name = "Amethyst Foil",  Material = "Foil",          Color = Color3.fromRGB(140, 60, 230),  Reflectance = 0.30 },
+        { name = "Rainbow Chroma", Material = "SmoothPlastic", Color = Color3.fromRGB(255, 255, 255), Reflectance = 0.15, ColorFx = "Chroma Wave" },
+        { name = "Pulse Crimson",  Material = "Neon",          Color = Color3.fromRGB(255, 30, 80),   ColorFx = "Breathing" },
+    }
+
+    function WorkshopEngine.applyPreset(wpnName, preset)
+        local wCfg = WorkshopEngine.resetWeaponConfig(wpnName)
+        WorkshopEngine.setPartProperty(wpnName, "All Parts", "Material", preset.Material or "Original")
+        WorkshopEngine.setPartProperty(wpnName, "All Parts", "Color", preset.Color)
+        WorkshopEngine.setPartProperty(wpnName, "All Parts", "Reflectance", preset.Reflectance)
+        WorkshopEngine.setPartProperty(wpnName, "All Parts", "Transparency", preset.Transparency)
+        WorkshopEngine.setPartProperty(wpnName, "All Parts", "ColorFx", preset.ColorFx or "None")
+        wCfg.Enabled = true
+        return wCfg
+    end
+
+    function WorkshopEngine.restorePartStyle(p)
+        if not p or not p:IsA("BasePart") then return end
+        local saBackup = p:FindFirstChild("SA_Backup")
+        if saBackup then
+            local origSa = saBackup:FindFirstChildOfClass("SurfaceAppearance")
+            if origSa then origSa.Parent = p end
+            pcall(function() saBackup:Destroy() end)
+        end
+        local workshopSa = p:FindFirstChild("WorkshopSA")
+        if workshopSa then pcall(function() workshopSa:Destroy() end) end
+
+        local origFolder = p:FindFirstChild("Orig_Props")
+        if origFolder then
+            pcall(function()
+                local c = origFolder:GetAttribute("Color")
+                if c then p.Color = c end
+                local m = origFolder:GetAttribute("Material")
+                if m and Enum.Material[m] then p.Material = Enum.Material[m] end
+                local t = origFolder:GetAttribute("Transparency")
+                if t then p.Transparency = t end
+                local r = origFolder:GetAttribute("Reflectance")
+                if r then p.Reflectance = r end
+                local tid = origFolder:GetAttribute("TextureID")
+                if tid ~= nil and p:IsA("MeshPart") then p.TextureID = tid end
+            end)
+            pcall(function() origFolder:Destroy() end)
+        end
+    end
+
+    function WorkshopEngine.applyAura(vmModel)
+        if not vmModel then return end
+        local w = vmModel:FindFirstChild("Weapon")
+        if not w then return end
+
+        local oldAura = w:FindFirstChild("GunAuraFolder")
+        if oldAura then pcall(function() oldAura:Destroy() end) end
+
+        local oldHl = w:FindFirstChild("GunAuraHighlight")
+        if oldHl then pcall(function() oldHl:Destroy() end) end
+
+        for _, att in ipairs(w:GetDescendants()) do
+            if att:IsA("Attachment") and att.Name == "GunAuraAttachment" then
+                pcall(function() att:Destroy() end)
+            end
+        end
+
+        local wpnName = vmModel.Name
+        local wCfg = State.Workshop.WeaponConfigs[wpnName]
+        if not wCfg or not wCfg.Enabled then return end
+
+        local auraStyle = State.Workshop.AuraStyle or "None"
+        if auraStyle == "None" then return end
+
+        local primary = w.PrimaryPart or w:FindFirstChild("Handle") or w:FindFirstChild("Body") or w:FindFirstChild("Receiver") or w:FindFirstChildWhichIsA("BasePart")
+        if not primary then return end
+
+        local auraFolder = Instance.new("Folder")
+        auraFolder.Name = "GunAuraFolder"
+        auraFolder.Parent = w
+
+        local auraCol = State.Workshop.AuraColor or Color3.fromRGB(0, 230, 118)
+        local intensity = math.clamp(State.Workshop.AuraIntensity or 1.0, 0.25, 4.0)
+
+        local auraAtt = Instance.new("Attachment")
+        auraAtt.Name = "GunAuraAttachment"
+        auraAtt.Position = Vector3.zero
+        auraAtt.Parent = primary
+
+        local hl = Instance.new("Highlight")
+        hl.Name = "GunAuraHighlight"
+        hl.Adornee = w
+        hl.FillTransparency = 0.88
+        hl.OutlineTransparency = 0.15
+        hl.FillColor = auraCol
+        hl.OutlineColor = auraCol
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.Parent = w
+
+        local pl = Instance.new("PointLight")
+        pl.Name = "AuraPointLight"
+        pl.Color = auraCol
+        pl.Range = 14 * intensity
+        pl.Brightness = 2.4 * intensity
+        pl.Shadows = false
+        pl.Parent = auraAtt
+
+        local sparkEmitter = Instance.new("ParticleEmitter")
+        sparkEmitter.Name = "AuraSparks"
+        sparkEmitter.Texture = "rbxassetid://6966198577"
+        sparkEmitter.Color = ColorSequence.new(auraCol)
+        sparkEmitter.LightEmission = 1
+        sparkEmitter.LightInfluence = 0
+        sparkEmitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08 * intensity), NumberSequenceKeypoint.new(1, 0) })
+        sparkEmitter.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.0), NumberSequenceKeypoint.new(1, 1) })
+        sparkEmitter.Lifetime = NumberRange.new(0.2, 0.45)
+        sparkEmitter.Rate = 16 * intensity
+        sparkEmitter.Speed = NumberRange.new(0.5, 1.5)
+        sparkEmitter.SpreadAngle = Vector2.new(360, 360)
+        sparkEmitter.Parent = auraAtt
+
+        if auraStyle == "Celestial Nebula" then
+            auraCol = Color3.fromRGB(160, 32, 240)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 50, 255))
+            sparkEmitter.Rate = 22 * intensity
+        elseif auraStyle == "Cyber Glitch" then
+            auraCol = Color3.fromRGB(0, 255, 220)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 0, 120), Color3.fromRGB(0, 255, 220))
+            sparkEmitter.Speed = NumberRange.new(1.0, 2.8)
+        elseif auraStyle == "Hellfire Flame" then
+            auraCol = Color3.fromRGB(255, 60, 0)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 220, 0), Color3.fromRGB(255, 40, 0))
+            sparkEmitter.Acceleration = Vector3.new(0, 3.5, 0)
+        elseif auraStyle == "Lightning Spark" then
+            auraCol = Color3.fromRGB(70, 170, 255)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(80, 180, 255))
+            sparkEmitter.Rate = 32 * intensity
+            sparkEmitter.Speed = NumberRange.new(1.5, 3.8)
+        elseif auraStyle == "Toxic Radiance" then
+            auraCol = Color3.fromRGB(50, 255, 20)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(180, 255, 50))
+            sparkEmitter.Acceleration = Vector3.new(0, 1.2, 0)
+        elseif auraStyle == "Golden Deity" then
+            auraCol = Color3.fromRGB(255, 215, 0)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 220), Color3.fromRGB(255, 200, 0))
+        elseif auraStyle == "Frost Glaze" then
+            auraCol = Color3.fromRGB(140, 230, 255)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 210, 255))
+        elseif auraStyle == "Void Eclipse" then
+            auraCol = Color3.fromRGB(80, 0, 120)
+            sparkEmitter.Color = ColorSequence.new(Color3.fromRGB(160, 40, 255), Color3.fromRGB(20, 0, 40))
+        elseif auraStyle == "Rainbow Prism" then
+            auraCol = Color3.fromHSV((tick() * 0.5) % 1, 0.9, 1)
+        end
+
+        hl.FillColor = auraCol
+        hl.OutlineColor = auraCol
+        pl.Color = auraCol
+    end
+
+    -- Real-time Aura Animation Loop
+    track(RunService.RenderStepped:Connect(function()
+        if Env.IsDestroyed or State.Workshop.AuraStyle == "None" then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+
+        local t = tick()
+        local pulse = (math.sin(t * 3.5) + 1) * 0.5
+        local intensity = State.Workshop.AuraIntensity or 1.0
+        local style = State.Workshop.AuraStyle
+
+        local function animateWeaponAura(ch)
+            if not ch:IsA("Model") then return end
+            local wCfg = State.Workshop.WeaponConfigs[ch.Name]
+            if not wCfg or not wCfg.Enabled then return end
+            local w = ch:FindFirstChild("Weapon")
+            if not w then return end
+            local hl = w:FindFirstChild("GunAuraHighlight")
+            local auraAtt = w:FindFirstChild("GunAuraAttachment", true)
+            local pl = auraAtt and auraAtt:FindFirstChild("AuraPointLight")
+
+            if pl then
+                pl.Brightness = (1.8 + pulse * 1.4) * intensity
+                pl.Range = (10 + pulse * 6) * intensity
+            end
+            if hl then
+                hl.OutlineTransparency = 0.1 + (pulse * 0.35)
+                hl.FillTransparency = 0.82 + (pulse * 0.12)
+            end
+
+            if style == "Rainbow Prism" then
+                local hue = (t * 0.35) % 1
+                local rainbowCol = Color3.fromHSV(hue, 0.9, 1)
+                if hl then hl.FillColor = rainbowCol; hl.OutlineColor = rainbowCol end
+                if pl then pl.Color = rainbowCol end
+            elseif style == "Lightning Spark" then
+                if math.random() > 0.82 then
+                    if pl then pl.Brightness = 4.5 * intensity end
+                    if hl then hl.OutlineTransparency = 0.0 end
+                end
+            end
+        end
+
+        for _, ch in ipairs(cam:GetChildren()) do
+            animateWeaponAura(ch)
+        end
+        local stash = cam:FindFirstChild("ViewmodelStash")
+        if stash then
+            for _, ch in ipairs(stash:GetChildren()) do
+                animateWeaponAura(ch)
+            end
+        end
+    end))
+
+    function WorkshopEngine.applyToViewmodel(vmModel)
+        if not vmModel then return end
+        local w = vmModel:FindFirstChild("Weapon")
+        if not w then return end
+
+        local wpnName = vmModel.Name
+        local wCfg = State.Workshop.WeaponConfigs[wpnName]
+
+        if not wCfg or not wCfg.Enabled then
+            local hadWorkshop = false
+            for _, d in ipairs(w:GetDescendants()) do
+                if d:IsA("BasePart") and (d:FindFirstChild("SA_Backup") or d:FindFirstChild("Orig_Props")) then
+                    hadWorkshop = true
+                    break
+                end
+            end
+            if hadWorkshop or w:FindFirstChild("GunAuraFolder") or w:FindFirstChild("GunAuraHighlight") then
+                local oldAura = w:FindFirstChild("GunAuraFolder")
+                if oldAura then pcall(function() oldAura:Destroy() end) end
+                local oldHl = w:FindFirstChild("GunAuraHighlight")
+                if oldHl then pcall(function() oldHl:Destroy() end) end
+                for _, att in ipairs(w:GetDescendants()) do
+                    if att:IsA("Attachment") and att.Name == "GunAuraAttachment" then
+                        pcall(function() att:Destroy() end)
+                    end
+                end
+                for _, d in ipairs(w:GetDescendants()) do
+                    if d:IsA("BasePart") then
+                        WorkshopEngine.restorePartStyle(d)
+                    end
+                end
+            end
+            return
+        end
+
+        for _, d in ipairs(w:GetDescendants()) do
+            if d:IsA("BasePart") and not WorkshopEngine.isIgnoredPart(d) then
+                local isAura = d:FindFirstChild("GunAuraAttachment") or (d.Parent and d.Parent.Name == "GunAuraFolder")
+                if not isAura then
+                    local pCfg = WorkshopEngine.getPartConfig(wpnName, d.Name)
+                    WorkshopEngine.applyPartStyle(d, pCfg)
+                end
+            end
+        end
+
+        WorkshopEngine.applyAura(vmModel)
+    end
+
+    -- Animated color effects (Rainbow / Chroma / Breathing / Strobe) on the real in-game viewmodels, 20 Hz
+    do
+        local fxAcc = 0
+        track(RunService.RenderStepped:Connect(function(dt)
+            if Env.IsDestroyed then return end
+            fxAcc += dt
+            if fxAcc < 0.05 then return end
+            fxAcc = 0
+            if not WorkshopEngine.hasAnyFx() then return end
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+            local t = tick()
+            local function tickModel(ch)
+                if ch:IsA("Model") then
+                    local wCfg = State.Workshop.WeaponConfigs[ch.Name]
+                    if wCfg and wCfg.Enabled then
+                        local w = ch:FindFirstChild("Weapon")
+                        if w then WorkshopEngine.tickFx(w, ch.Name, t) end
+                    end
+                end
+            end
+            for _, ch in ipairs(cam:GetChildren()) do tickModel(ch) end
+            local stash = cam:FindFirstChild("ViewmodelStash")
+            if stash then
+                for _, ch in ipairs(stash:GetChildren()) do tickModel(ch) end
+            end
+        end))
+    end
+
+    function WorkshopEngine.spawnTracer(startPos, endPos)
+        local effect = State.Workshop.TracerEffect or "None"
+        if effect == "None" then return end
+
+        local dist = (endPos - startPos).Magnitude
+        if dist < 1 then return end
+
+        local col = State.Workshop.TracerColor or Color3.fromRGB(0, 255, 200)
+        if State.Workshop.TracerColorName == "Rainbow Spectrum" then
+            col = Color3.fromHSV((tick() * 0.8) % 1, 0.9, 1)
+        end
+
+        if effect == "Laser Beam" then
+            local tPart = Instance.new("Part")
+            tPart.Name = "CustomTracer"
+            tPart.Anchored = true
+            tPart.CanCollide = false
+            tPart.Material = Enum.Material.Neon
+            tPart.Color = col
+            tPart.Size = Vector3.new(0.08, 0.08, dist)
+            tPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist / 2)
+            tPart.Parent = workspace
+
+            local pl = Instance.new("PointLight")
+            pl.Color = col
+            pl.Range = 8
+            pl.Brightness = 2
+            pl.Parent = tPart
+
+            task.spawn(function()
+                for i = 1, 10 do
+                    tPart.Transparency = i * 0.1
+                    pl.Brightness = 2 * (1 - i * 0.1)
+                    task.wait(0.015)
+                end
+                tPart:Destroy()
+            end)
+        elseif effect == "Plasma Bolt" then
+            local bolt = Instance.new("Part")
+            bolt.Name = "CustomPlasma"
+            bolt.Anchored = true
+            bolt.CanCollide = false
+            bolt.Material = Enum.Material.Neon
+            bolt.Color = col
+            bolt.Shape = Enum.PartType.Ball
+            bolt.Size = Vector3.new(0.4, 0.4, 0.4)
+            bolt.CFrame = CFrame.new(startPos)
+            bolt.Parent = workspace
+
+            local pe = Instance.new("ParticleEmitter")
+            pe.Texture = "rbxassetid://6966198577"
+            pe.Color = ColorSequence.new(col)
+            pe.LightEmission = 1
+            pe.Size = NumberSequence.new(0.2, 0)
+            pe.Lifetime = NumberRange.new(0.1, 0.25)
+            pe.Rate = 40
+            pe.Speed = NumberRange.new(0.5, 1.5)
+            pe.Parent = bolt
+
+            task.spawn(function()
+                local steps = 14
+                for i = 1, steps do
+                    local alpha = i / steps
+                    bolt.CFrame = CFrame.new(startPos:Lerp(endPos, alpha))
+                    task.wait(0.012)
+                end
+                pe.Enabled = false
+                task.wait(0.15)
+                bolt:Destroy()
+            end)
+        elseif effect == "Lightning Arc" then
+            local segments = 6
+            local prevPt = startPos
+            local arcFolder = Instance.new("Folder")
+            arcFolder.Name = "CustomArc"
+            arcFolder.Parent = workspace
+
+            for i = 1, segments do
+                local nextPt = startPos:Lerp(endPos, i / segments)
+                if i < segments then
+                    local jitter = Vector3.new((math.random() - 0.5) * 0.8, (math.random() - 0.5) * 0.8, (math.random() - 0.5) * 0.8)
+                    nextPt = nextPt + jitter
+                end
+                local segDist = (nextPt - prevPt).Magnitude
+                local pObj = Instance.new("Part")
+                pObj.Anchored = true
+                pObj.CanCollide = false
+                pObj.Material = Enum.Material.Neon
+                pObj.Color = col
+                pObj.Size = Vector3.new(0.06, 0.06, segDist)
+                pObj.CFrame = CFrame.lookAt(prevPt, nextPt) * CFrame.new(0, 0, -segDist / 2)
+                pObj.Parent = arcFolder
+                prevPt = nextPt
+            end
+
+            task.spawn(function()
+                for i = 1, 8 do
+                    local trans = i * 0.12
+                    for _, p in ipairs(arcFolder:GetChildren()) do p.Transparency = trans end
+                    task.wait(0.02)
+                end
+                arcFolder:Destroy()
+            end)
+        elseif effect == "Rainbow Streak" then
+            local tPart = Instance.new("Part")
+            tPart.Name = "CustomTracer"
+            tPart.Anchored = true
+            tPart.CanCollide = false
+            tPart.Material = Enum.Material.Neon
+            tPart.Color = Color3.fromHSV((tick() * 0.8) % 1, 0.9, 1)
+            tPart.Size = Vector3.new(0.09, 0.09, dist)
+            tPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist / 2)
+            tPart.Parent = workspace
+            task.spawn(function()
+                for i = 1, 8 do
+                    tPart.Transparency = i * 0.125
+                    task.wait(0.015)
+                end
+                tPart:Destroy()
+            end)
+        elseif effect == "Golden Bullet" then
+            local tPart = Instance.new("Part")
+            tPart.Name = "CustomTracer"
+            tPart.Anchored = true
+            tPart.CanCollide = false
+            tPart.Material = Enum.Material.Neon
+            tPart.Color = Color3.fromRGB(255, 215, 0)
+            tPart.Size = Vector3.new(0.12, 0.12, dist)
+            tPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist / 2)
+            tPart.Parent = workspace
+            task.spawn(function()
+                for i = 1, 8 do
+                    tPart.Transparency = i * 0.125
+                    task.wait(0.015)
+                end
+                tPart:Destroy()
+            end)
+        elseif effect == "Void Ray" then
+            local tPart = Instance.new("Part")
+            tPart.Name = "CustomTracer"
+            tPart.Anchored = true
+            tPart.CanCollide = false
+            tPart.Material = Enum.Material.Neon
+            tPart.Color = Color3.fromRGB(140, 20, 255)
+            tPart.Size = Vector3.new(0.1, 0.1, dist)
+            tPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist / 2)
+            tPart.Parent = workspace
+            task.spawn(function()
+                for i = 1, 8 do
+                    tPart.Transparency = i * 0.125
+                    task.wait(0.015)
+                end
+                tPart:Destroy()
+            end)
+        elseif effect == "Hellfire Tracer" then
+            local tPart = Instance.new("Part")
+            tPart.Name = "CustomTracer"
+            tPart.Anchored = true
+            tPart.CanCollide = false
+            tPart.Material = Enum.Material.Neon
+            tPart.Color = Color3.fromRGB(255, 60, 0)
+            tPart.Size = Vector3.new(0.1, 0.1, dist)
+            tPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -dist / 2)
+            tPart.Parent = workspace
+
+            local pe = Instance.new("ParticleEmitter")
+            pe.Texture = "rbxassetid://6966198577"
+            pe.Color = ColorSequence.new(Color3.fromRGB(255, 200, 0), Color3.fromRGB(255, 40, 0))
+            pe.LightEmission = 1
+            pe.Size = NumberSequence.new(0.15, 0)
+            pe.Lifetime = NumberRange.new(0.1, 0.2)
+            pe.Rate = 30
+            pe.Speed = NumberRange.new(0.5, 1.5)
+            pe.Parent = tPart
+
+            task.spawn(function()
+                for i = 1, 8 do
+                    tPart.Transparency = i * 0.125
+                    task.wait(0.018)
+                end
+                pe.Enabled = false
+                task.wait(0.1)
+                tPart:Destroy()
+            end)
+        end
+    end
+
+    -- Hook Firearm Tracer Events
+    local function hookBulletTracers()
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local rep = ReplicatedStorage
+        local events = rep:FindFirstChild("Events")
+        if not events then return end
+        for _, obj in ipairs(events:GetDescendants()) do
+            if obj:IsA("RemoteEvent") and (string.find(string.lower(obj.Name), "fire") or string.find(string.lower(obj.Name), "shoot") or string.find(string.lower(obj.Name), "bullet")) then
+                track(obj.OnClientEvent:Connect(function(...)
+                    local args = { ... }
+                    for _, arg in ipairs(args) do
+                        if type(arg) == "table" and arg.Origin and arg.Hit then
+                            WorkshopEngine.spawnTracer(arg.Origin, arg.Hit)
+                        end
+                    end
+                end))
+            end
+        end
+    end
+    task.spawn(hookBulletTracers)
+
+
+--///applier engine
+    local Applier = { AppliedSigs = setmetatable({}, { __mode = "k" }) }
+
+    -- UI listeners get notified whenever overrides change (skin applied / reset / profile loaded)
+    Applier.ChangedListeners = {}
+    function Applier.onChanged(fn) table.insert(Applier.ChangedListeners, fn) end
+    function Applier.fireChanged()
+        for _, fn in ipairs(Applier.ChangedListeners) do
+            local ok, err = pcall(fn)
+            if not ok then warn("[unbranded] change listener error:", err) end
+        end
+    end
+
+    function Applier.makeItemStruct(cfg)
+        local isCharm = (cfg.Type == "Charm")
+        local pat = tonumber(cfg.Pattern) or (isCharm and 1 or nil)
+        if not pat and type(cfg.Skin) == "string" then
+            local m = string.match(cfg.Skin, "_PATTERN_(%d+)$")
+            if m then pat = tonumber(m) end
+        end
+        local charmData = false
+        if type(cfg.Charm) == "table" and type(cfg.Charm.Skin) == "string" and cfg.Charm.Skin ~= "" then
+            charmData = {
+                _id = cfg.Charm._id or HttpService:GenerateGUID(false),
+                Skin = cfg.Charm.Skin,
+                Pattern = tonumber(cfg.Charm.Pattern) or 1,
+                Position = tostring(cfg.Charm.Position or "1"),
+            }
+        end
+        return {
+            _id = cfg._id or HttpService:GenerateGUID(false),
+            Type = cfg.Type or "Weapon",
+            Serial = cfg.Serial or math.random(1000, 99999),
+            Name = cfg.Name,
+            Skin = cfg.Skin,
+            Rarity = cfg.Rarity or "Stock",
+            Float = tonumber(cfg.Float) or 0.015,
+            StatTrack = (cfg.StatTrack ~= nil) and cfg.StatTrack or false,
+            IsTradeable = true,
+            NameTag = (type(cfg.NameTag) == "string" and cfg.NameTag ~= "") and cfg.NameTag or false,
+            Pattern = pat,
+            Charm = charmData,
+            Stickers = {},
+            MetaData = {
+                CreatedAt = os.time() * 1000,
+                LastTradeAt = 0,
+                Origin = cfg.Origin or "SkinChanger",
+                OriginalOwner = LocalPlayer.UserId,
+                Owner = LocalPlayer.UserId,
+                TradeHistory = {},
+            },
+        }
+    end
+
+    function Applier.injectToClientMenu(itemStruct, equipInLoadout)
+        if not Modules.DataController or not State.InjectToGameMenu then return end
+        callRestored(function()
+            local existingInv = Modules.DataController.Get(LocalPlayer, "Inventory")
+            if type(existingInv) ~= "table" then return end
+            local exists = false
+            for _, it in ipairs(existingInv) do
+                if it._id == itemStruct._id then exists = true; break end
+            end
+            if not exists then
+                Modules.DataController.ApplyInventoryDelta(LocalPlayer, { itemStruct }, {})
+            end
+            if not equipInLoadout then return end
+            local loadout = Modules.DataController.Get(LocalPlayer, "Loadout")
+            if type(loadout) ~= "table" then return end
+            for _, teamName in ipairs({ "Terrorists", "Counter-Terrorists" }) do
+                local td = loadout[teamName]
+                if type(td) == "table" then
+                    if itemStruct.Type == "Melee" and td.Equipped then
+                        td.Equipped["Equipped Melee"] = itemStruct._id
+                    elseif itemStruct.Type == "Glove" and td.Equipped then
+                        td.Equipped["Equipped Gloves"] = itemStruct._id
+                    elseif itemStruct.Type == "Badge" and td.Equipped then
+                        td.Equipped["Equipped Badge"] = itemStruct._id
+                    elseif itemStruct.Type == "Zeus x27" and td.Equipped then
+                        td.Equipped["Equipped Zeus x27"] = itemStruct._id
+                    elseif td.Loadout then
+                        for _, catData in pairs(td.Loadout) do
+                            if type(catData) == "table" and type(catData.Options) == "table" then
+                                for i, optId in ipairs(catData.Options) do
+                                    local replaced = false
+                                    if string.sub(tostring(optId), 1, #itemStruct.Name + 1) == (itemStruct.Name .. "_") then
+                                        catData.Options[i] = itemStruct._id
+                                        replaced = true
+                                    else
+                                        for _, invIt in ipairs(existingInv) do
+                                            if invIt._id == optId and invIt.Name == itemStruct.Name then
+                                                catData.Options[i] = itemStruct._id
+                                                replaced = true
+                                                break
+                                            end
+                                        end
+                                    end
+                                    if replaced then break end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    local function applyGloveAttrs()
+        if not State.Enabled or not State.Overrides.Glove then return end
+        local g = State.Overrides.Glove
+        local payload = HttpService:JSONEncode({ Name = g.Name, Skin = g.Skin, Float = tonumber(g.Float) or 0.05 })
+        pcall(function()
+            if LocalPlayer:GetAttribute("EquippedGloves") ~= payload then
+                LocalPlayer:SetAttribute("EquippedGloves", payload)
+            end
+        end)
+        pcall(function()
+            local chars = workspace:FindFirstChild("Characters")
+            local char = (chars and chars:FindFirstChild(LocalPlayer.Name)) or LocalPlayer.Character
+            if char and char:GetAttribute("EquippedGloves") ~= payload then
+                char:SetAttribute("EquippedGloves", payload)
+            end
+        end)
+    end
+
+    local function applyToComp(comp, force)
+        if not comp or type(comp) ~= "table" or not State.Enabled then return end
+        local ov
+        if comp.Type == "Melee" or (comp.Name and (string.find(comp.Name, "Knife") or comp.Name == "Karambit" or comp.Name == "M9 Bayonet" or comp.Name == "LightSaber")) then
+            ov = State.Overrides.Knife
+        else
+            ov = State.Overrides.Weapons[comp.Name]
+        end
+        local gloveOv = State.Overrides.Glove
+        if not ov and not gloveOv then return end
+
+        local sig = (ov and (tostring(ov.Name) .. "|" .. tostring(ov.Skin) .. "|" .. string.format("%.4f", tonumber(ov.Float) or 0) .. "|" .. tostring(ov.StatTrack) .. "|" .. tostring(ov.NameTag) .. "|" .. (type(ov.Charm) == "table" and (ov.Charm.Skin .. "#" .. tostring(ov.Charm.Pattern) .. "@" .. tostring(ov.Charm.Position)) or "")) or "none")
+            .. "::" .. (gloveOv and (tostring(gloveOv.Name) .. "|" .. tostring(gloveOv.Skin) .. "|" .. string.format("%.4f", tonumber(gloveOv.Float) or 0)) or "none")
+        if not force and Applier.AppliedSigs[comp] == sig then return end
+        Applier.AppliedSigs[comp] = sig
+
+        if ov then
+            comp.Skin = ov.Skin
+            comp.Float = tonumber(ov.Float) or 0.015
+            if ov.StatTrack ~= nil then comp.StatTrack = ov.StatTrack end
+            if ov.NameTag ~= nil then comp.NameTag = ov.NameTag end
+            if ov.Charm ~= nil then comp.Charm = ov.Charm end
+        end
+        if gloveOv then applyGloveAttrs() end
+
+        local vm = comp.Viewmodel
+        if vm and type(vm) == "table" and not vm.IsDestroyed and vm.construct then
+            callRestored(function()
+                if ov then
+                    vm.Skin = ov.Skin
+                    vm.Float = tonumber(ov.Float) or 0.015
+                    vm.StatTrack = ov.StatTrack ~= nil and ov.StatTrack or false
+                    vm.NameTag = ov.NameTag ~= nil and ov.NameTag or false
+                    vm.Charm = ov.Charm ~= nil and ov.Charm or false
+                    if ov.Type == "Melee" and ov.Name and ov.Name ~= "" then
+                        vm.CameraModelWeapon = ov.Name
+                    end
+                end
+                local chars = workspace:FindFirstChild("Characters")
+                local char = (chars and chars:FindFirstChild(LocalPlayer.Name)) or LocalPlayer.Character
+                vm:construct(char, comp)
+            end)
+        end
+    end
+
+    function Applier.applyAllLive(force)
+        local cam = workspace.CurrentCamera
+        if cam then
+            for _, ch in ipairs(cam:GetChildren()) do
+                if ch:IsA("Model") and ch:FindFirstChild("Weapon") then
+                    WorkshopEngine.applyToViewmodel(ch)
+                end
+            end
+            local stash = cam:FindFirstChild("ViewmodelStash")
+            if stash then
+                for _, ch in ipairs(stash:GetChildren()) do
+                    if ch:IsA("Model") and ch:FindFirstChild("Weapon") then
+                        WorkshopEngine.applyToViewmodel(ch)
+                    end
+                end
+            end
+        end
+
+        if not State.Enabled then return end
+        if State.Overrides.Glove then applyGloveAttrs() end
+        local ic = Modules.InventoryController
+        if ic then
+            callRestored(function()
+                local inv = ic.getCurrentInventory and ic.getCurrentInventory()
+                if type(inv) == "table" then
+                    for _, slot in pairs(inv) do
+                        if type(slot) == "table" and type(slot._items) == "table" then
+                            for _, comp in ipairs(slot._items) do applyToComp(comp, force) end
+                        end
+                    end
+                end
+                local peek = ic.peekCurrentEquippedForMovement and ic.peekCurrentEquippedForMovement()
+                if peek then applyToComp(peek, force) end
+            end)
+        end
+    end
+
+    function Applier.applySkinConfig(cfg)
+        local item = Applier.makeItemStruct(cfg)
+        if cfg.Type == "Melee" then
+            State.Overrides.Knife = item
+        elseif cfg.Type == "Glove" then
+            State.Overrides.Glove = item
+        elseif cfg.Type == "Badge" then
+            State.Overrides.Badge = item
+        else
+            State.Overrides.Weapons[item.Name] = item
+        end
+        -- Update the UI first (instant ACTIVE badge), THEN do the heavy engine work protected,
+        -- so an error inside the game's controllers can never block the UI update.
+        Applier.fireChanged()
+        local okInj, errInj = pcall(Applier.injectToClientMenu, item, true)
+        if not okInj then warn("[unbranded] injectToClientMenu failed:", errInj) end
+        local okLive, errLive = pcall(Applier.applyAllLive, true)
+        if not okLive then warn("[unbranded] applyAllLive failed:", errLive) end
+        if Modules.Router then
+            pcall(function() callRestored(Modules.Router.broadcastRouter, "RunInterfaceSound", "UI Notification") end)
+        end
+        notifyStatus(("APPLIED: %s | %s (%s)"):format(item.Name, Helpers.cleanSkin(item.Skin), select(2, Helpers.getWearName(item.Float))), C.ACCENT)
+        return item
+    end
+
+--///config engine
+    -- Why saving never worked before: this block used to sit ABOVE Applier/State setup and referenced State fields
+    -- that don't exist (CustomModel, PlayerModel, WeaponConfigs), and tried to JSONEncode Color3 values (impossible).
+    local ConfigEngine = {}
+
+    -- JSON can't hold Color3 / Vector3, so tag them; plain tables are copied recursively.
+    local function encodeValue(v)
+        local t = typeof(v)
+        if t == "Color3" then return { __t = "C3", r = v.R, g = v.G, b = v.B } end
+        if t == "Vector3" then return { __t = "V3", x = v.X, y = v.Y, z = v.Z } end
+        if t == "table" then
+            local out = {}
+            for k, x in pairs(v) do
+                local xt = typeof(x)
+                if xt == "table" or xt == "string" or xt == "number" or xt == "boolean" or xt == "Color3" or xt == "Vector3" then
+                    out[k] = encodeValue(x)
+                end
+            end
+            return out
+        end
+        return v
+    end
+
+    local function decodeValue(v)
+        if type(v) ~= "table" then return v end
+        if v.__t == "C3" then return Color3.new(tonumber(v.r) or 0, tonumber(v.g) or 0, tonumber(v.b) or 0) end
+        if v.__t == "V3" then return Vector3.new(tonumber(v.x) or 0, tonumber(v.y) or 0, tonumber(v.z) or 0) end
+        local out = {}
+        for k, x in pairs(v) do out[k] = decodeValue(x) end
+        return out
+    end
+
+    function ConfigEngine.exportCurrentState()
+        local W = State.Workshop
+        return encodeValue({
+            Version = 2,
+            Skins = {
+                Enabled = State.Enabled,
+                LiveForceApply = State.LiveForceApply,
+                Overrides = State.Overrides,
+                Inspect = {
+                    Float = State.InspectFloat,
+                    StatTrak = State.InspectStatTrak,
+                    NameTag = State.InspectNameTag,
+                    CharmSkin = State.InspectCharmSkin,
+                    CharmPattern = State.InspectCharmPattern,
+                    CharmPos = State.InspectCharmPos,
+                },
+            },
+            Workshop = {
+                ActiveWeapon = W.ActiveWeapon,
+                AuraStyle = W.AuraStyle,
+                AuraIntensity = W.AuraIntensity,
+                AuraColor = W.AuraColor,
+                TracerEffect = W.TracerEffect,
+                TracerColor = W.TracerColor,
+                TracerColorName = W.TracerColorName,
+                WeaponConfigs = W.WeaponConfigs,
+            },
+        })
+    end
+
+    function ConfigEngine.importState(raw)
+        if type(raw) ~= "table" then return false, "profile is not a table" end
+        local data = decodeValue(raw)
+
+        if type(data.Skins) == "table" then
+            local s = data.Skins
+            if s.Enabled ~= nil then State.Enabled = s.Enabled end
+            if s.LiveForceApply ~= nil then State.LiveForceApply = s.LiveForceApply end
+            if type(s.Overrides) == "table" then
+                local o = s.Overrides
+                State.Overrides = {
+                    Weapons = (type(o.Weapons) == "table") and o.Weapons or {},
+                    Knife = (type(o.Knife) == "table") and o.Knife or nil,
+                    Glove = (type(o.Glove) == "table") and o.Glove or nil,
+                    Badge = (type(o.Badge) == "table") and o.Badge or nil,
+                }
+            end
+            if type(s.Inspect) == "table" then
+                local i = s.Inspect
+                if tonumber(i.Float) then State.InspectFloat = tonumber(i.Float) end
+                if i.StatTrak ~= nil then State.InspectStatTrak = i.StatTrak end
+                if type(i.NameTag) == "string" then State.InspectNameTag = i.NameTag end
+                if type(i.CharmSkin) == "string" then State.InspectCharmSkin = i.CharmSkin end
+                if tonumber(i.CharmPattern) then State.InspectCharmPattern = tonumber(i.CharmPattern) end
+                if i.CharmPos ~= nil then State.InspectCharmPos = tostring(i.CharmPos) end
+            end
+        end
+
+        if type(data.Workshop) == "table" then
+            local w, W = data.Workshop, State.Workshop
+            if type(w.ActiveWeapon) == "string" then W.ActiveWeapon = w.ActiveWeapon end
+            if type(w.AuraStyle) == "string" then W.AuraStyle = w.AuraStyle end
+            if tonumber(w.AuraIntensity) then W.AuraIntensity = tonumber(w.AuraIntensity) end
+            if typeof(w.AuraColor) == "Color3" then W.AuraColor = w.AuraColor end
+            if type(w.TracerEffect) == "string" then W.TracerEffect = w.TracerEffect end
+            if typeof(w.TracerColor) == "Color3" then W.TracerColor = w.TracerColor end
+            if type(w.TracerColorName) == "string" then W.TracerColorName = w.TracerColorName end
+            if type(w.WeaponConfigs) == "table" then W.WeaponConfigs = w.WeaponConfigs end
+            W.ActivePart = "All Parts"
+        end
+
+        table.clear(Applier.AppliedSigs)
+        -- make restored skins show up in the game's own inventory menu again
+        local function reinject(item) if type(item) == "table" and item.Name then pcall(Applier.injectToClientMenu, item, true) end end
+        reinject(State.Overrides.Knife); reinject(State.Overrides.Glove); reinject(State.Overrides.Badge)
+        for _, item in pairs(State.Overrides.Weapons) do reinject(item) end
+
+        local okLive, errLive = pcall(Applier.applyAllLive, true)
+        if not okLive then warn("[unbranded] applyAllLive after import failed:", errLive) end
+        Applier.fireChanged()
+        if ConfigEngine.OnImported then
+            local okCb, errCb = pcall(ConfigEngine.OnImported)
+            if not okCb then warn("[unbranded] OnImported failed:", errCb) end
+        end
+        return true
+    end
+
+    function ConfigEngine.saveToDisk()
+        if type(writefile) ~= "function" then return false, "this executor has no writefile" end
+        local ok, err = pcall(function()
+            local payload = { ActiveProfile = State.ConfigManager.ActiveProfile, Profiles = State.ConfigManager.Profiles }
+            writefile(State.ConfigManager.DiskFile, HttpService:JSONEncode(payload))
+        end)
+        if not ok then warn("[unbranded] saveToDisk failed:", err) end
+        return ok, (not ok) and tostring(err) or nil
+    end
+
+    function ConfigEngine.loadFromDisk()
+        if type(readfile) ~= "function" or type(isfile) ~= "function" then return false end
+        if not isfile(State.ConfigManager.DiskFile) then
+            State.ConfigManager.Profiles["Default"] = ConfigEngine.exportCurrentState()
+            State.ConfigManager.ActiveProfile = "Default"
+            ConfigEngine.saveToDisk()
+            return true
+        end
+        local ok, content = pcall(readfile, State.ConfigManager.DiskFile)
+        if ok and type(content) == "string" and content ~= "" then
+            local decOk, data = pcall(function() return HttpService:JSONDecode(content) end)
+            if decOk and type(data) == "table" then
+                if type(data.Profiles) == "table" then State.ConfigManager.Profiles = data.Profiles end
+                local act = data.ActiveProfile
+                if act and State.ConfigManager.Profiles[act] then
+                    State.ConfigManager.ActiveProfile = act
+                    ConfigEngine.importState(State.ConfigManager.Profiles[act])
+                end
+                return true
+            else
+                warn("[unbranded] config file is not valid JSON, ignoring it")
+            end
+        end
+        return false
+    end
+
+    ConfigEngine.serializeCurrentState = ConfigEngine.exportCurrentState
+    ConfigEngine.deserializeState = ConfigEngine.importState
+
+    -- Attach Live Watchers
+    do
+        local cam = workspace.CurrentCamera
+        if cam then
+            local function hookStash(stash)
+                if not stash or stash.Name ~= "ViewmodelStash" then return end
+                track(stash.ChildAdded:Connect(function(ch)
+                    if ch:IsA("Model") and ch:FindFirstChild("Weapon") then
+                        task.defer(function() WorkshopEngine.applyToViewmodel(ch) end)
+                    end
+                    if State.Enabled and State.LiveForceApply then task.defer(function() Applier.applyAllLive(true) end) end
+                end))
+            end
+            for _, ch in ipairs(cam:GetChildren()) do if ch.Name == "ViewmodelStash" then hookStash(ch) end end
+            track(cam.ChildAdded:Connect(function(ch)
+            if ch.Name == "ViewmodelStash" then
+                hookStash(ch)
+            elseif ch:IsA("Model") and ch:FindFirstChild("Weapon") then
+                task.defer(function() WorkshopEngine.applyToViewmodel(ch) end)
+            end
+        end))
+        end
+        local ic = Modules.InventoryController
+        if ic and ic.OnInventoryItemEquipped and ic.OnInventoryItemEquipped.Connect then
+            callRestored(function()
+                track(ic.OnInventoryItemEquipped:Connect(function()
+                    if State.Enabled and State.LiveForceApply then task.defer(function() Applier.applyAllLive(true) end) end
+                end))
+            end)
+        end
+        track(LocalPlayer.CharacterAdded:Connect(function()
+            if State.Enabled and State.LiveForceApply then task.wait(0.25); Applier.applyAllLive(true) end
+        end))
+        local acc = 0
+        track(RunService.Heartbeat:Connect(function(dt)
+            if Env.IsDestroyed or not State.LiveForceApply then return end
+            acc += dt
+            if acc < 0.35 then return end
+            acc = 0
+            Applier.applyAllLive(false)
+        end))
+    end
+
+
+--///unbranded master ui
+    local UnbrandedUI = {
+        ActiveTab = "SKINS",
+        TabBtns = {},
+    }
+
+    local UnbrandedGui = Instance.new("ScreenGui")
+    UnbrandedGui.Name = "unbranded"
+    UnbrandedGui.ResetOnSpawn = false
+    UnbrandedGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    pcall(function()
+        if syn and syn.protect_gui then syn.protect_gui(UnbrandedGui)
+        elseif gethui then UnbrandedGui.Parent = gethui()
+        else UnbrandedGui.Parent = CoreGui end
+    end)
+    if not UnbrandedGui.Parent then UnbrandedGui.Parent = CoreGui end
+
+    local win = UI.frame(UnbrandedGui, {
+        Name = "MainWindow",
+        Color = C.BG,
+        Size = UDim2.fromOffset(880, 560),
+        Pos = UDim2.new(0.5, -440, 0.5, -280),
+        Clip = true,
+        Z = 10
+    })
+    UI.addCorner(win, 6)
+    UI.addStroke(win, C.BORDER, 1)
+
+    local winGrad = UI.addGradient(win, Color3.fromRGB(32, 32, 36), Color3.fromRGB(20, 20, 24), 45)
+
+    -- Mobile & Desktop Toggle Floating Pill Button
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Name = "MobileToggle"
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+    toggleBtn.BorderSizePixel = 0
+    toggleBtn.Font = C.FONT
+    toggleBtn.Text = "Honymoon Hub"
+    toggleBtn.TextColor3 = C.TEXT
+    toggleBtn.TextSize = 11
+    toggleBtn.Size = UDim2.fromOffset(104, 30)
+    toggleBtn.Position = UDim2.new(0, 16, 0.5, -15)
+    toggleBtn.ZIndex = 9999
+    toggleBtn.Parent = UnbrandedGui
+    UI.addCorner(toggleBtn, 4)
+    UI.addStroke(toggleBtn, C.BORDER_HI, 1)
+    UI.addGradient(toggleBtn, Color3.fromRGB(38, 38, 44), Color3.fromRGB(20, 20, 24), 90)
+
+    local dragToggle = false
+    local dragToggleStart = nil
+    local dragTogglePos = nil
+    track(toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragToggle = true
+            dragToggleStart = input.Position
+            dragTogglePos = toggleBtn.Position
+            local c; c = track(input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragToggle = false
+                    if c then c:Disconnect() end
+                end
+            end))
+        end
+    end))
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragToggle and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragToggleStart
+            toggleBtn.Position = UDim2.new(dragTogglePos.X.Scale, dragTogglePos.X.Offset + delta.X, dragTogglePos.Y.Scale, dragTogglePos.Y.Offset + delta.Y)
+        end
+    end))
+    track(toggleBtn.MouseButton1Click:Connect(function()
+        win.Visible = not win.Visible
+    end))
+
+    -- Window Dragging Logic
+    local header = UI.frame(win, { Color = C.SIDE, Size = UDim2.new(1, 0, 0, 42), Pos = UDim2.fromOffset(0, 0) })
+    UI.frame(header, { Color = C.BORDER, Size = UDim2.new(1, 0, 0, 1), Pos = UDim2.new(0, 0, 1, -1) })
+    UI.addGradient(header, Color3.fromRGB(28, 28, 32), Color3.fromRGB(18, 18, 22), 90)
+
+    local dragging, dragStart, startPos = false, nil, nil
+    track(header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = win.Position
+            local c; c = track(input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false; if c then c:Disconnect() end end
+            end))
+        end
+    end))
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+
+    local brandLbl = UI.label(header, {
+        Text = "HONYMOON HUB",
+        TextColor = C.TEXT,
+        TextSize = 13,
+        Size = UDim2.fromOffset(120, 42),
+        Pos = UDim2.fromOffset(14, 0)
+    })
+
+    local tabCont = UI.frame(header, { Trans = 1, Size = UDim2.new(0, 420, 1, 0), Pos = UDim2.fromOffset(140, 0) })
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.FillDirection = Enum.FillDirection.Horizontal
+    tabLayout.Padding = UDim.new(0, 6)
+    tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    tabLayout.Parent = tabCont
+
+    local tabs = { "SKINS", "CASES", "WORKSHOP", "CONFIGS" }
+    local TabPages = {}
+    local body = UI.frame(win, { Color = C.BG, Size = UDim2.new(1, 0, 1, -42), Pos = UDim2.fromOffset(0, 42) })
+
+    for _, tName in ipairs(tabs) do
+        local page = UI.frame(body, { Name = "Page_" .. tName, Color = C.BG, Size = UDim2.fromScale(1, 1), Pos = UDim2.fromOffset(0, 0) })
+        page.Visible = (tName == "SKINS")
+        TabPages[tName] = page
+
+        local tBtn = UI.button(tabCont, {
+            Text = tName,
+            Color = tName == "SKINS" and C.CARD_ALT or C.SIDE,
+            BorderColor = tName == "SKINS" and C.ACCENT or C.BORDER,
+            TextColor = tName == "SKINS" and C.TEXT or C.TEXT_DIM,
+            TextSize = 10,
+            Size = UDim2.fromOffset(88, 26)
+        })
+        UI.addCorner(tBtn, 3)
+        UnbrandedUI.TabBtns[tName] = tBtn
+
+        track(tBtn.MouseButton1Click:Connect(function()
+            UnbrandedUI.switchTab(tName)
+        end))
+    end
+
+    local statusLbl = UI.label(header, {
+        Text = "READY",
+        TextColor = C.TEXT_DIM,
+        TextSize = 10,
+        XAlign = Enum.TextXAlignment.Right,
+        Size = UDim2.new(0, 220, 1, 0),
+        Pos = UDim2.new(1, -260, 0, 0)
+    })
+    UnbrandedUI.StatusLabel = statusLbl
+    table.insert(StatusCallbacks, function(msg, col)
+        statusLbl.Text = tostring(msg)
+        statusLbl.TextColor3 = col or C.ACCENT
+    end)
+
+    local closeBtn = UI.button(header, {
+        Text = "X",
+        Color = C.CARD_ALT,
+        BorderColor = C.BORDER,
+        TextColor = C.TEXT_DIM,
+        TextSize = 10,
+        Size = UDim2.fromOffset(26, 26),
+        Pos = UDim2.new(1, -34, 0, 8)
+    })
+    track(closeBtn.MouseButton1Click:Connect(function() win.Visible = false end))
+
+    function UnbrandedUI.switchTab(targetTab)
+        UnbrandedUI.ActiveTab = targetTab
+        for tName, page in pairs(TabPages) do
+            page.Visible = (tName == targetTab)
+            local btn = UnbrandedUI.TabBtns[tName]
+            if btn then
+                local on = (tName == targetTab)
+                btn.BackgroundColor3 = on and C.CARD_ALT or C.SIDE
+                btn.BorderColor3 = on and C.ACCENT or C.BORDER
+                btn.TextColor3 = on and C.TEXT or C.TEXT_DIM
+            end
+        end
+    end
+
+    local TabSkins = TabPages["SKINS"]
+    local TabCases = TabPages["CASES"]
+    local TabWorkshop = TabPages["WORKSHOP"]
+    local TabConfigs = TabPages["CONFIGS"]
+
+--///skins ui
+    local SkinUI = {
+        ActiveGroup = "RIFLES",
+        ActiveWeapon = "AK-47",
+        ActiveRarity = "ALL",
+        SearchQuery = "",
+        OrbitYaw = 0.55,
+        OrbitPitch = 0.22,
+        OrbitDist = 4,
+        OrbitCenter = Vector3.zero,
+        OrbitDragging = false,
+        OrbitLastPos = nil,
+        PreviewModel = nil,
+        GroupBtns = {},
+        RarityBtns = {},
+        CharmPosBtns = {},
+    }
+
+    do
+        SkinUI.Gui = UnbrandedGui
+        SkinUI.Win = win
+        SkinUI.StatusLabel = UnbrandedUI.StatusLabel
+
+        local left = UI.frame(TabSkins, { Color = C.SIDE, Size = UDim2.new(0, 155, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        UI.frame(left, { Color = C.BORDER, Size = UDim2.new(0, 1, 1, 0), Pos = UDim2.new(1, -1, 0, 0) })
+        local wTitle = UI.label(left, { Text = "WEAPONS & ITEMS", TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.new(1, -12, 0, 24), Pos = UDim2.fromOffset(8, 4) })
+        local wScroll = Instance.new("ScrollingFrame")
+        wScroll.BackgroundTransparency = 1; wScroll.BorderSizePixel = 0; wScroll.ScrollBarThickness = 3
+        wScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; wScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        wScroll.Size = UDim2.new(1, -10, 1, -94); wScroll.Position = UDim2.fromOffset(5, 28); wScroll.Parent = left
+        local wl = Instance.new("UIListLayout"); wl.Padding = UDim.new(0, 3); wl.Parent = wScroll
+        SkinUI.WeaponScroll = wScroll
+        SkinUI.SideScroll = wScroll
+
+        local sFoot = UI.frame(left, { Color = C.CARD, Size = UDim2.new(1, -10, 0, 58), Pos = UDim2.new(0, 5, 1, -62) })
+        UI.addStroke(sFoot, C.BORDER, 1); UI.addCorner(sFoot, 2)
+        SkinUI.LiveBtn = UI.button(sFoot, { Text = "LIVE APPLY: ON", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.new(1, -6, 0, 24), Pos = UDim2.fromOffset(3, 3) })
+        SkinUI.SyncBtn = UI.button(sFoot, { Text = "MENU INV SYNC: ON", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.new(1, -6, 0, 24), Pos = UDim2.fromOffset(3, 29) })
+
+        local center = UI.frame(TabSkins, { Color = C.BG, Size = UDim2.new(0, 395, 1, 0), Pos = UDim2.fromOffset(155, 0) })
+        UI.frame(center, { Color = C.BORDER, Size = UDim2.new(0, 1, 1, 0), Pos = UDim2.new(1, -1, 0, 0) })
+
+        local topBar = UI.frame(center, { Color = C.SIDE, Size = UDim2.new(1, 0, 0, 68), Pos = UDim2.fromOffset(0, 0) })
+        UI.frame(topBar, { Color = C.BORDER, Size = UDim2.new(1, 0, 0, 1), Pos = UDim2.new(0, 0, 1, -1) })
+        local sBox = Instance.new("TextBox")
+        sBox.BackgroundColor3 = C.INPUT; sBox.BorderSizePixel = 0; sBox.Font = C.FONT
+        sBox.PlaceholderText = "Search skin, weapon, collection..."; sBox.PlaceholderColor3 = C.TEXT_DIM; sBox.Text = ""
+        sBox.TextColor3 = C.TEXT; sBox.TextSize = 11; sBox.ClearTextOnFocus = false
+        sBox.Size = UDim2.new(1, -16, 0, 26); sBox.Position = UDim2.fromOffset(8, 6); sBox.Parent = topBar
+        UI.addStroke(sBox, C.BORDER_HI, 1); UI.addCorner(sBox, 2)
+        local sp = Instance.new("UIPadding"); sp.PaddingLeft = UDim.new(0, 6); sp.Parent = sBox
+        SkinUI.SearchBox = sBox
+
+        local catBar = UI.frame(topBar, { Trans = 1, Size = UDim2.new(1, -16, 0, 24), Pos = UDim2.fromOffset(8, 36) })
+        local ctl = Instance.new("UIListLayout"); ctl.FillDirection = Enum.FillDirection.Horizontal; ctl.Padding = UDim.new(0, 4); ctl.Parent = catBar
+        SkinUI.CategoryBar = catBar
+        SkinUI.RarityBar = catBar
+
+        local wStrip = Instance.new("ScrollingFrame")
+        wStrip.BackgroundColor3 = C.SIDE; wStrip.BorderSizePixel = 0; wStrip.ScrollBarThickness = 2
+        wStrip.ScrollingDirection = Enum.ScrollingDirection.X; wStrip.AutomaticCanvasSize = Enum.AutomaticSize.X
+        wStrip.CanvasSize = UDim2.new(0, 0, 0, 0); wStrip.Size = UDim2.new(1, -16, 0, 30); wStrip.Position = UDim2.fromOffset(8, 72); wStrip.Parent = center
+        UI.addStroke(wStrip, C.BORDER, 1)
+        local wsl = Instance.new("UIListLayout"); wsl.FillDirection = Enum.FillDirection.Horizontal; wsl.VerticalAlignment = Enum.VerticalAlignment.Center; wsl.Padding = UDim.new(0, 4); wsl.Parent = wStrip
+        local wsp = Instance.new("UIPadding"); wsp.PaddingLeft = UDim.new(0, 4); wsp.PaddingRight = UDim.new(0, 4); wsp.Parent = wStrip
+        SkinUI.WeaponStrip = wStrip
+
+        local gScroll = Instance.new("ScrollingFrame")
+        gScroll.BackgroundColor3 = C.INPUT; gScroll.BorderSizePixel = 0
+        gScroll.ScrollBarThickness = 4; gScroll.ScrollBarImageColor3 = C.ACCENT; gScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; gScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        gScroll.Size = UDim2.new(1, -16, 1, -112); gScroll.Position = UDim2.fromOffset(8, 106); gScroll.Parent = center
+        UI.addStroke(gScroll, C.BORDER, 1)
+        local gl = Instance.new("UIGridLayout"); gl.CellPadding = UDim2.fromOffset(6, 6); gl.CellSize = UDim2.fromOffset(118, 128); gl.SortOrder = Enum.SortOrder.LayoutOrder; gl.Parent = gScroll
+        local gp = Instance.new("UIPadding"); gp.PaddingLeft = UDim.new(0, 6); gp.PaddingRight = UDim.new(0, 6); gp.PaddingTop = UDim.new(0, 6); gp.Parent = gScroll
+        SkinUI.GridScroll = gScroll
+        SkinUI.Grid = gScroll
+
+        local right = UI.frame(TabSkins, { Color = C.BG, Size = UDim2.new(1, -550, 1, 0), Pos = UDim2.fromOffset(550, 0) })
+        local vpBox = UI.frame(right, { Name = "InspectViewportBox", Color = C.SIDE, Size = UDim2.new(1, -16, 0, 210), Pos = UDim2.fromOffset(8, 8), Clip = true })
+        UI.addStroke(vpBox, C.BORDER_HI, 1); UI.addCorner(vpBox, 2)
+        SkinUI.ViewportBox = vpBox
+
+        local vpf = Instance.new("ViewportFrame")
+        vpf.BackgroundTransparency = 1; vpf.BorderSizePixel = 0; vpf.Size = UDim2.fromScale(1, 1); vpf.Parent = vpBox
+        vpf.Ambient = Color3.fromRGB(180, 180, 195); vpf.LightColor = Color3.fromRGB(255, 255, 255); vpf.LightDirection = Vector3.new(-1, -1, -1)
+        SkinUI.VpFrame = vpf
+        local wm = Instance.new("WorldModel"); wm.Parent = vpf
+        local vCam = Instance.new("Camera"); vCam.FieldOfView = 38; vCam.Parent = vpf; vpf.CurrentCamera = vCam
+        SkinUI.World = wm; SkinUI.Cam = vCam
+
+        local fb = Instance.new("ImageLabel"); fb.BackgroundTransparency = 1; fb.ScaleType = Enum.ScaleType.Fit
+        fb.Size = UDim2.fromOffset(48, 48); fb.Position = UDim2.new(1, -54, 1, -54); fb.Visible = false; fb.Parent = vpBox
+        SkinUI.FallbackImg = fb
+
+        -- Caption under the 3D scene (loadPreviewModel writes to these; they were never created before,
+        -- which made every preview crash before the model was parented to the viewport)
+        SkinUI.PreviewTitle = UI.label(vpBox, { Text = "", TextColor = C.TEXT, TextSize = 11, Size = UDim2.new(1, -64, 0, 16), Pos = UDim2.new(0, 8, 1, -34), Z = 5 })
+        SkinUI.PreviewSub = UI.label(vpBox, { Text = "", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -64, 0, 14), Pos = UDim2.new(0, 8, 1, -18), Z = 5 })
+        SkinUI.PreviewEmpty = UI.label(vpBox, { Text = "3D PREVIEW UNAVAILABLE FOR THIS ITEM", TextColor = C.TEXT_DIM, TextSize = 10, XAlign = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Z = 2 })
+        SkinUI.PreviewEmpty.Visible = false
+
+        SkinUI.AutoSpinBtn = UI.button(vpBox, { Text = "SPIN: ON", Color = C.CARD_ALT, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.fromOffset(58, 18), Pos = UDim2.new(1, -64, 0, 6), Z = 5 })
+        SkinUI.StudioInspectBtn = UI.button(vpBox, { Text = "3D SCENE", Color = C.CARD_ALT, BorderColor = C.GOLD, TextColor = C.GOLD, TextSize = 9, Size = UDim2.fromOffset(60, 18), Pos = UDim2.fromOffset(6, 6), Z = 5 })
+
+        local cScroll = Instance.new("ScrollingFrame")
+        cScroll.BackgroundTransparency = 1; cScroll.BorderSizePixel = 0; cScroll.ScrollBarThickness = 3
+        cScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; cScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        cScroll.Size = UDim2.new(1, -16, 1, -276); cScroll.Position = UDim2.fromOffset(8, 224); cScroll.Parent = right
+        local cl = Instance.new("UIListLayout"); cl.Padding = UDim.new(0, 6); cl.Parent = cScroll
+
+        local wBlk = UI.frame(cScroll, { Color = C.CARD, Size = UDim2.new(1, -4, 0, 68) })
+        UI.addStroke(wBlk, C.BORDER, 1); UI.addCorner(wBlk, 2)
+        SkinUI.FloatHeader = UI.label(wBlk, { Text = "FLOAT: 0.0150 (FN)", TextColor = C.ACCENT, TextSize = 10, Size = UDim2.new(1, -12, 0, 16), Pos = UDim2.fromOffset(6, 4) })
+        local fBg = UI.frame(wBlk, { Color = C.INPUT, Size = UDim2.new(1, -12, 0, 12), Pos = UDim2.fromOffset(6, 22) })
+        UI.addStroke(fBg, C.BORDER_HI, 1)
+        SkinUI.FloatBarBg = fBg
+        SkinUI.FloatFill = UI.frame(fBg, { Color = C.ACCENT, Size = UDim2.fromScale(0.015, 1) })
+        SkinUI.WearBtnRow = UI.frame(wBlk, { Trans = 1, Size = UDim2.new(1, -12, 0, 22), Pos = UDim2.fromOffset(6, 40) })
+        local wbl = Instance.new("UIListLayout"); wbl.FillDirection = Enum.FillDirection.Horizontal; wbl.Padding = UDim.new(0, 4); wbl.Parent = SkinUI.WearBtnRow
+
+        local mBlk = UI.frame(cScroll, { Color = C.CARD, Size = UDim2.new(1, -4, 0, 64) })
+        UI.addStroke(mBlk, C.BORDER, 1); UI.addCorner(mBlk, 2)
+        SkinUI.KillTrakBtn = UI.button(mBlk, { Text = "KILLTRAK: OFF", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(118, 24), Pos = UDim2.fromOffset(6, 6) })
+        local kInp = Instance.new("TextBox"); kInp.BackgroundColor3 = C.INPUT; kInp.BorderSizePixel = 0; kInp.Font = C.FONT; kInp.Text = "1337"
+        kInp.TextColor3 = C.GOLD; kInp.TextSize = 11; kInp.Size = UDim2.new(1, -134, 0, 24); kInp.Position = UDim2.fromOffset(128, 6); kInp.Parent = mBlk
+        UI.addStroke(kInp, C.BORDER, 1); UI.addCorner(kInp, 2); SkinUI.KillsInput = kInp
+        local ntInp = Instance.new("TextBox"); ntInp.BackgroundColor3 = C.INPUT; ntInp.BorderSizePixel = 0; ntInp.Font = C.FONT; ntInp.Text = ""
+        ntInp.PlaceholderText = "Custom NameTag (optional)..."; ntInp.PlaceholderColor3 = C.TEXT_DIM; ntInp.TextColor3 = C.TEXT; ntInp.TextSize = 11
+        ntInp.ClearTextOnFocus = false; ntInp.Size = UDim2.new(1, -12, 0, 24); ntInp.Position = UDim2.fromOffset(6, 34); ntInp.Parent = mBlk
+        UI.addStroke(ntInp, C.BORDER, 1); UI.addCorner(ntInp, 2)
+        local ntp = Instance.new("UIPadding"); ntp.PaddingLeft = UDim.new(0, 6); ntp.Parent = ntInp
+        SkinUI.NameTagInput = ntInp
+
+        local chBlk = UI.frame(cScroll, { Color = C.CARD, Size = UDim2.new(1, -4, 0, 66) })
+        UI.addStroke(chBlk, C.BORDER, 1); UI.addCorner(chBlk, 2)
+        SkinUI.CharmLabel = UI.label(chBlk, { Text = "CHARM: NONE", TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.new(1, -12, 0, 16), Pos = UDim2.fromOffset(6, 4) })
+        SkinUI.CharmCycleBtn = UI.button(chBlk, { Text = "NEXT CHARM", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT, TextSize = 10, Size = UDim2.fromOffset(118, 22), Pos = UDim2.fromOffset(6, 22) })
+        SkinUI.CharmClearBtn = UI.button(chBlk, { Text = "CLEAR", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.fromOffset(58, 22), Pos = UDim2.fromOffset(128, 22) })
+        SkinUI.CharmPatBtn = UI.button(chBlk, { Text = "PAT #1", Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.GOLD, TextSize = 10, Size = UDim2.new(1, -196, 0, 22), Pos = UDim2.fromOffset(190, 22) })
+        UI.label(chBlk, { Text = "Attach Slot:", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(78, 16), Pos = UDim2.fromOffset(6, 47) })
+        for p = 1, 4 do
+            SkinUI.CharmPosBtns[p] = UI.button(chBlk, { Text = tostring(p), Color = p == 1 and C.ACCENT_DIM or C.CARD_ALT, BorderColor = p == 1 and C.ACCENT or C.BORDER, TextColor = p == 1 and C.ACCENT or C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(38, 16), Pos = UDim2.fromOffset(88 + (p - 1) * 42, 47) })
+        end
+
+        local actRow = UI.frame(right, { Trans = 1, Size = UDim2.new(1, -16, 0, 34), Pos = UDim2.new(0, 8, 1, -42) })
+        SkinUI.ApplyBtn = UI.button(actRow, { Text = "APPLY & EQUIP SKIN", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 11, Size = UDim2.new(0.66, -4, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        SkinUI.ResetAllBtn = UI.button(actRow, { Text = "RESET ALL", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 10, Size = UDim2.new(0.34, -4, 1, 0), Pos = UDim2.new(0.66, 4, 0, 0) })
+
+        SkinUI.Grid = SkinUI.GridScroll
+        SkinUI.RarityBar = SkinUI.CategoryBar
+        SkinUI.ResetBtn = SkinUI.ResetAllBtn
+    end
+
+    function SkinUI.clearPreview()
+        if SkinUI.PreviewModel then pcall(function() SkinUI.PreviewModel:Destroy() end); SkinUI.PreviewModel = nil end
+        for _, ch in ipairs(SkinUI.World:GetChildren()) do pcall(function() ch:Destroy() end) end
+    end
+
+    function SkinUI.loadPreviewModel(built, titleText, subText, titleCol, thumbAsset, defaultYaw)
+        SkinUI.clearPreview()
+        SkinUI.PreviewTitle.Text = titleText or ""
+        SkinUI.PreviewTitle.TextColor3 = titleCol or C.TEXT
+        SkinUI.PreviewSub.Text = subText or ""
+
+        if built then
+            for _, d in ipairs(built:GetDescendants()) do
+                if d:IsA("BasePart") then d.Anchored = true; d.CanCollide = false end
+            end
+            built.Parent = SkinUI.World
+            SkinUI.PreviewModel = built
+            local okBB, cf, sz
+            if built:IsA("Model") then okBB, cf, sz = pcall(function() return built:GetBoundingBox() end)
+            elseif built:IsA("BasePart") then okBB, cf, sz = true, built.CFrame, built.Size end
+            if okBB and sz then
+                local maxDim = math.max(sz.X, sz.Y, sz.Z, 0.25)
+                if built:IsA("Model") then
+                    pcall(function() built:PivotTo(built:GetPivot() - cf.Position) end)
+                    local ok2, cf2, sz2 = pcall(function() return built:GetBoundingBox() end)
+                    SkinUI.OrbitCenter = ok2 and cf2.Position or Vector3.zero
+                    if ok2 then maxDim = math.max(sz2.X, sz2.Y, sz2.Z, 0.25) end
+                else
+                    built.Position = Vector3.zero
+                    SkinUI.OrbitCenter = Vector3.zero
+                end
+                SkinUI.OrbitDist = math.clamp(maxDim * 1.48, 0.9, 10)
+                SkinUI.OrbitYaw = defaultYaw or 1.45
+                SkinUI.OrbitPitch = 0.2
+            end
+        end
+
+        local hasThumb = thumbAsset and thumbAsset ~= ""
+        SkinUI.PreviewEmpty.Visible = (not built) and not hasThumb
+        if hasThumb then
+            SkinUI.FallbackImg.Image = thumbAsset
+            if built then
+                -- small corner thumbnail while the 3D model is shown
+                SkinUI.FallbackImg.Size = UDim2.fromOffset(48, 48)
+                SkinUI.FallbackImg.Position = UDim2.new(1, -54, 1, -54)
+            else
+                -- no 3D model could be built: show the 2D icon big and centered instead
+                SkinUI.FallbackImg.Size = UDim2.fromOffset(150, 150)
+                SkinUI.FallbackImg.Position = UDim2.new(0.5, -75, 0.5, -85)
+            end
+            SkinUI.FallbackImg.Visible = true
+        else
+            SkinUI.FallbackImg.Visible = false
+        end
+    end
+
+    function SkinUI.loadPreviewEntry(entry, floatVal, stVal, ntVal, charmTbl)
+        if not entry then return end
+        local rCol = Helpers.getRarityColor(entry.rarity)
+        local wName = Helpers.getWearName(floatVal)
+        local built
+        if Modules.Skins then
+            local ok, mdl = callSafe(function()
+                if entry.type == "Glove" and Modules.Skins.GetGloves then
+                    return Modules.Skins.GetGloves(entry.weapon, entry.skin, floatVal)
+                elseif entry.type == "Charm" and Modules.Skins.GetCharmModel then
+                    return Modules.Skins.GetCharmModel(entry.skin, tonumber(State.InspectCharmPattern) or 1)
+                elseif entry.type == "Badge" and Modules.Skins.GetBadgeModel then
+                    return Modules.Skins.GetBadgeModel(entry.skin)
+                elseif Modules.Skins.GetInspectModel then
+                    return Modules.Skins.GetInspectModel(entry.weapon, entry.skin, floatVal, stVal or false, ntVal or false, charmTbl or false, {})
+                end
+                return nil
+            end)
+            if ok and typeof(mdl) == "Instance" then built = mdl end
+        end
+        local thumb = Helpers.getThumbAsset(entry.info, floatVal, State.InspectCharmPattern)
+        local yaw = (entry.type == "Glove" or entry.type == "Charm") and 0.35 or 1.45
+        SkinUI.loadPreviewModel(built, ("%s | %s"):format(entry.weapon, entry.displaySkin), ("%s · %s (%.4f) · %s"):format(entry.rarity, wName, floatVal, entry.type), rCol, thumb, yaw)
+    end
+
+    function SkinUI.refreshCustomizer()
+        local e = State.SelectedEntry
+        local fMin = (e and e.floatRange and e.floatRange.min) or 0
+        local fMax = (e and e.floatRange and e.floatRange.max) or 1
+        State.InspectFloat = math.clamp(State.InspectFloat, fMin, fMax)
+        local _, wShort = Helpers.getWearName(State.InspectFloat)
+        SkinUI.FloatHeader.Text = ("FLOAT: %.4f (%s) [%.2f-%.2f]"):format(State.InspectFloat, wShort, fMin, fMax)
+        SkinUI.FloatFill.Size = UDim2.fromScale(math.clamp(State.InspectFloat, 0.01, 1), 1)
+        SkinUI.KillTrakBtn.Text = State.InspectStatTrak and "KILLTRAK: ON" or "KILLTRAK: OFF"
+        SkinUI.KillTrakBtn.BackgroundColor3 = State.InspectStatTrak and C.ACCENT_DIM or C.CARD_ALT
+        SkinUI.KillTrakBtn.TextColor3 = State.InspectStatTrak and C.GOLD or C.TEXT_DIM
+        if State.InspectCharmSkin ~= "" then
+            SkinUI.CharmLabel.Text = ("CHARM: %s (Pat #%d · Slot %s)"):format(State.InspectCharmSkin, State.InspectCharmPattern, State.InspectCharmPos)
+            SkinUI.CharmLabel.TextColor3 = C.GOLD
+        else
+            SkinUI.CharmLabel.Text = "CHARM: NONE (Select Charm or Cycle)"
+            SkinUI.CharmLabel.TextColor3 = C.TEXT_DIM
+        end
+        SkinUI.CharmPatBtn.Text = ("PAT #%d"):format(State.InspectCharmPattern)
+        for p = 1, 4 do
+            local on = (State.InspectCharmPos == tostring(p))
+            SkinUI.CharmPosBtns[p].BackgroundColor3 = on and C.ACCENT_DIM or C.CARD_ALT
+            SkinUI.CharmPosBtns[p].TextColor3 = on and C.ACCENT or C.TEXT_DIM
+        end
+        if e and e.type == "Charm" then SkinUI.ApplyBtn.Text = "EQUIP CHARM FOR ATTACH"
+        elseif e and e.type == "Glove" then SkinUI.ApplyBtn.Text = "APPLY GLOVES / WRAPS LIVE"
+        elseif e and e.type == "Melee" then SkinUI.ApplyBtn.Text = "APPLY KNIFE & ANIM LIVE"
+        elseif e and e.type == "Badge" then SkinUI.ApplyBtn.Text = "EQUIP BADGE LIVE"
+        else SkinUI.ApplyBtn.Text = "APPLY & EQUIP SKIN LIVE" end
+    end
+
+    function SkinUI.selectEntry(entry)
+        State.SelectedEntry = entry
+        if entry and entry.floatRange then
+            local fMin, fMax = entry.floatRange.min or 0, entry.floatRange.max or 1
+            if State.InspectFloat < fMin or State.InspectFloat > fMax then
+                State.InspectFloat = math.clamp(fMin + 0.015, fMin, fMax)
+            end
+        end
+        if entry and entry.type == "Charm" then
+            State.InspectCharmSkin = entry.skin
+            local maxPat = (entry.charmImages and #entry.charmImages > 0) and #entry.charmImages or 1
+            State.InspectCharmPattern = math.clamp(State.InspectCharmPattern, 1, maxPat)
+        end
+        SkinUI.refreshCustomizer()
+        SkinUI.refreshCards()
+        local charmPayload = (State.InspectCharmSkin ~= "" and entry and entry.type == "Weapon") and {
+            Skin = State.InspectCharmSkin, Pattern = State.InspectCharmPattern, Position = State.InspectCharmPos
+        } or false
+        local stVal = State.InspectStatTrak and (tonumber(SkinUI.KillsInput.Text) or 1337) or false
+        SkinUI.loadPreviewEntry(entry, State.InspectFloat, stVal, State.InspectNameTag, charmPayload)
+    end
+
+    function SkinUI.isOverrideActive(entry)
+        if not entry then return false end
+        if entry.type == "Melee" and State.Overrides.Knife then
+            return State.Overrides.Knife.Name == entry.weapon and State.Overrides.Knife.Skin == entry.skin
+        elseif entry.type == "Glove" and State.Overrides.Glove then
+            return State.Overrides.Glove.Name == entry.weapon and State.Overrides.Glove.Skin == entry.skin
+        elseif entry.type == "Badge" and State.Overrides.Badge then
+            return State.Overrides.Badge.Skin == entry.skin
+        end
+        local ov = State.Overrides.Weapons[entry.weapon]
+        return ov ~= nil and ov.Skin == entry.skin
+    end
+
+    function SkinUI.rebuildWeaponStrip()
+        for _, ch in ipairs(SkinUI.WeaponStrip:GetChildren()) do
+            if ch:IsA("TextButton") then ch:Destroy() end
+        end
+        local weapons = Data.WeaponsByGroup[SkinUI.ActiveGroup] or {}
+        local allB = UI.button(SkinUI.WeaponStrip, {
+            Text = "ALL",
+            Color = (SkinUI.ActiveWeapon == "ALL") and C.ACCENT_DIM or C.CARD,
+            BorderColor = (SkinUI.ActiveWeapon == "ALL") and C.ACCENT or C.BORDER,
+            TextColor = (SkinUI.ActiveWeapon == "ALL") and C.ACCENT or C.TEXT_DIM,
+            TextSize = 10,
+            Size = UDim2.fromOffset(42, 22),
+        })
+        track(allB.MouseButton1Click:Connect(function()
+            SkinUI.ActiveWeapon = "ALL"; SkinUI.rebuildWeaponStrip(); SkinUI.rebuildGrid()
+        end))
+        for _, wName in ipairs(weapons) do
+            local on = (SkinUI.ActiveWeapon == wName)
+            local b = UI.button(SkinUI.WeaponStrip, {
+                Text = wName,
+                Color = on and C.ACCENT_DIM or C.CARD,
+                BorderColor = on and C.ACCENT or C.BORDER,
+                TextColor = on and C.ACCENT or C.TEXT,
+                TextSize = 10,
+                Size = UDim2.fromOffset(math.max(54, #wName * 7 + 14), 22),
+            })
+            track(b.MouseButton1Click:Connect(function()
+                SkinUI.ActiveWeapon = wName; SkinUI.rebuildWeaponStrip(); SkinUI.rebuildGrid()
+            end))
+        end
+    end
+
+    -- Restyle existing cards in place (no rebuild, keeps scroll position): ACTIVE pill + selection outline.
+    function SkinUI.refreshCards()
+        for _, ref in ipairs(SkinUI.Cards or {}) do
+            if ref.card and ref.card.Parent then
+                local active = SkinUI.isOverrideActive(ref.entry)
+                local selected = (State.SelectedEntry == ref.entry)
+                ref.pill.Visible = active
+                ref.card.BackgroundColor3 = active and Color3.fromRGB(16, 38, 28) or (selected and C.CARD_ALT or C.CARD)
+                if ref.stroke then
+                    ref.stroke.Color = active and Color3.fromRGB(34, 170, 96) or (selected and C.TEXT or C.BORDER)
+                    ref.stroke.Thickness = (active or selected) and 2 or 1
+                end
+            end
+        end
+    end
+
+    -- Call whenever overrides change. In the ACTIVE group the list itself changes, so rebuild it.
+    function SkinUI.refreshActive()
+        if SkinUI.ActiveGroup == "ACTIVE" then SkinUI.rebuildGrid() else SkinUI.refreshCards() end
+    end
+
+    function SkinUI.rebuildGrid()
+        for _, ch in ipairs(SkinUI.Grid:GetChildren()) do
+            if ch:IsA("Frame") or ch:IsA("TextButton") then ch:Destroy() end
+        end
+        SkinUI.Cards = {}
+        local q = string.lower(SkinUI.SearchQuery or "")
+        local source = {}
+        if SkinUI.ActiveGroup == "ACTIVE" then
+            local tmp = {}
+            if State.Overrides.Knife then table.insert(tmp, State.Overrides.Knife) end
+            if State.Overrides.Glove then table.insert(tmp, State.Overrides.Glove) end
+            if State.Overrides.Badge then table.insert(tmp, State.Overrides.Badge) end
+            for _, ov in pairs(State.Overrides.Weapons) do table.insert(tmp, ov) end
+            for _, ov in ipairs(tmp) do
+                for _, e in ipairs(Data.SkinsByWeapon[ov.Name] or {}) do
+                    if e.skin == ov.Skin then table.insert(source, e); break end
+                end
+            end
+        elseif SkinUI.ActiveWeapon ~= "ALL" and Data.SkinsByWeapon[SkinUI.ActiveWeapon] then
+            source = Data.SkinsByWeapon[SkinUI.ActiveWeapon]
+        else
+            source = Data.AllSkinsFlat
+        end
+
+        local shown = 0
+        for _, entry in ipairs(source) do
+            local mGrp = (SkinUI.ActiveGroup == "ALL" or SkinUI.ActiveGroup == "ACTIVE" or entry.group == SkinUI.ActiveGroup)
+            local mRar = (SkinUI.ActiveRarity == "ALL" or entry.rarity == SkinUI.ActiveRarity)
+            local mQ = (q == "" or string.find(string.lower(entry.weapon .. " " .. entry.displaySkin), q, 1, true) ~= nil)
+            if mGrp and mRar and mQ then
+                shown += 1
+                if shown > 220 and q == "" and SkinUI.ActiveWeapon == "ALL" then break end
+                local rCol = Helpers.getRarityColor(entry.rarity)
+                local card = UI.button(SkinUI.Grid, {
+                    Text = "",
+                    Color = C.CARD,
+                    BorderColor = C.BORDER,
+                    Size = UDim2.fromOffset(118, 128),
+                })
+                card.LayoutOrder = shown
+                UI.frame(card, { Color = rCol, Size = UDim2.new(1, 0, 0, 3), Z = 2 })
+                local img = Instance.new("ImageLabel"); img.BackgroundTransparency = 1; img.ScaleType = Enum.ScaleType.Fit
+                img.Image = Helpers.getThumbAsset(entry.info, 0.05, 1); img.Size = UDim2.new(1, -12, 0, 68); img.Position = UDim2.fromOffset(6, 8); img.Parent = card
+                if entry.rarity == "Special" then
+                    UI.label(card, { Text = "★", TextColor = C.GOLD, TextSize = 11, Size = UDim2.fromOffset(18, 14), Pos = UDim2.fromOffset(4, 4), Z = 3 })
+                end
+                -- Green ACTIVE pill: visibility is driven by SkinUI.refreshCards(), not by the grid rebuild
+                local pill = UI.frame(card, { Color = Color3.fromRGB(34, 170, 96), Size = UDim2.fromOffset(46, 14), Pos = UDim2.new(1, -50, 0, 6), Z = 4 })
+                UI.addCorner(pill, 3)
+                UI.label(pill, { Text = "ACTIVE", TextColor = Color3.fromRGB(255, 255, 255), TextSize = 8, XAlign = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Z = 5 })
+                pill.Visible = false
+                UI.label(card, { Text = entry.weapon, TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -10, 0, 14), Pos = UDim2.fromOffset(5, 80) })
+                UI.label(card, { Text = entry.displaySkin, TextColor = rCol, TextSize = 10, Size = UDim2.new(1, -10, 0, 26), Pos = UDim2.fromOffset(5, 95), Wrapped = true })
+                table.insert(SkinUI.Cards, { entry = entry, card = card, stroke = card:FindFirstChildOfClass("UIStroke"), pill = pill })
+                track(card.MouseButton1Click:Connect(function() SkinUI.selectEntry(entry) end))
+            end
+        end
+        SkinUI.refreshCards()
+    end
+
+    -- Connect SkinUI Events
+    do
+        local function updateGroupStyles()
+            for grp, btn in pairs(SkinUI.GroupBtns) do
+                local on = (grp == SkinUI.ActiveGroup)
+                btn.BackgroundColor3 = on and C.ACCENT_DIM or C.CARD
+                btn.TextColor3 = on and C.ACCENT or C.TEXT
+                local st = btn:FindFirstChildOfClass("UIStroke"); if st then st.Color = on and C.ACCENT or C.BORDER end
+            end
+        end
+        for _, grp in ipairs({ "ALL", "RIFLES", "PISTOLS", "SMG & HEAVY", "KNIVES", "GLOVES & WRAPS", "CHARMS", "ZEUS & NADES", "BADGES", "ACTIVE" }) do
+            local b = UI.button(SkinUI.SideScroll, { Text = grp, Color = C.CARD, BorderColor = C.BORDER, TextColor = C.TEXT, TextSize = 10, Size = UDim2.new(1, -4, 0, 26) })
+            SkinUI.GroupBtns[grp] = b
+            track(b.MouseButton1Click:Connect(function()
+                SkinUI.ActiveGroup = grp
+                local list = Data.WeaponsByGroup[grp]
+                SkinUI.ActiveWeapon = (list and #list > 0 and grp ~= "ALL") and list[1] or "ALL"
+                updateGroupStyles(); SkinUI.rebuildWeaponStrip(); SkinUI.rebuildGrid()
+            end))
+        end
+        updateGroupStyles()
+
+        local function updateRarStyles()
+            for rar, btn in pairs(SkinUI.RarityBtns) do
+                local on = (rar == SkinUI.ActiveRarity)
+                local col = (rar == "ALL") and C.ACCENT or Helpers.getRarityColor(rar)
+                btn.BackgroundColor3 = on and C.CARD_ALT or C.INPUT
+                btn.TextColor3 = on and col or C.TEXT_DIM
+                local st = btn:FindFirstChildOfClass("UIStroke"); if st then st.Color = on and col or C.BORDER end
+            end
+        end
+        for _, rar in ipairs({ "ALL", "Special", "Red", "Pink", "Purple", "Blue", "Stock" }) do
+            local lbl = rar == "ALL" and "ALL" or (rar == "Special" and "GOLD" or rar:upper():sub(1, 4))
+            local b = UI.button(SkinUI.RarityBar, { Text = lbl, Color = C.INPUT, BorderColor = C.BORDER, TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(48, 22) })
+            SkinUI.RarityBtns[rar] = b
+            track(b.MouseButton1Click:Connect(function()
+                SkinUI.ActiveRarity = rar; updateRarStyles(); SkinUI.rebuildGrid()
+            end))
+        end
+        updateRarStyles()
+
+        for _, tier in ipairs(C.WEAR_TIERS) do
+            local wb = UI.button(SkinUI.WearBtnRow, { Text = tier.short, Color = C.CARD_ALT, BorderColor = C.BORDER, TextColor = C.TEXT, TextSize = 10, Size = UDim2.fromOffset(44, 20) })
+            track(wb.MouseButton1Click:Connect(function()
+                local e = State.SelectedEntry
+                local fMin = (e and e.floatRange and e.floatRange.min) or 0
+                local fMax = (e and e.floatRange and e.floatRange.max) or 1
+                State.InspectFloat = math.clamp(tier.sample, fMin, fMax)
+                SkinUI.selectEntry(e)
+            end))
+        end
+
+        local draggingFloat = false
+        local function updFloatX(absX)
+            local rel = math.clamp((absX - SkinUI.FloatBarBg.AbsolutePosition.X) / math.max(SkinUI.FloatBarBg.AbsoluteSize.X, 1), 0, 1)
+            local e = State.SelectedEntry
+            local fMin, fMax = (e and e.floatRange and e.floatRange.min) or 0, (e and e.floatRange and e.floatRange.max) or 1
+            State.InspectFloat = fMin + (fMax - fMin) * rel
+            SkinUI.refreshCustomizer()
+        end
+        track(SkinUI.FloatBarBg.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                draggingFloat = true; updFloatX(inp.Position.X)
+                local c; c = track(inp.Changed:Connect(function()
+                    if inp.UserInputState == Enum.UserInputState.End then draggingFloat = false; if c then c:Disconnect() end; SkinUI.selectEntry(State.SelectedEntry) end
+                end))
+            end
+        end))
+        track(UserInputService.InputChanged:Connect(function(inp)
+            if draggingFloat and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then updFloatX(inp.Position.X) end
+        end))
+
+        -- 3D Orbit
+        track(SkinUI.ViewportBox.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                SkinUI.OrbitDragging = true; SkinUI.OrbitLastPos = inp.Position
+                local c; c = track(inp.Changed:Connect(function()
+                    if inp.UserInputState == Enum.UserInputState.End then SkinUI.OrbitDragging = false; if c then c:Disconnect() end end
+                end))
+            end
+        end))
+        track(UserInputService.InputChanged:Connect(function(inp)
+            if SkinUI.OrbitDragging and SkinUI.OrbitLastPos and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                local d = inp.Position - SkinUI.OrbitLastPos; SkinUI.OrbitLastPos = inp.Position
+                SkinUI.OrbitYaw -= d.X * 0.012
+                SkinUI.OrbitPitch = math.clamp(SkinUI.OrbitPitch + d.Y * 0.01, -1.1, 1.1)
+            elseif inp.UserInputType == Enum.UserInputType.MouseWheel and SkinUI.Win.Visible then
+                local mp = UserInputService:GetMouseLocation()
+                local ap, as = SkinUI.ViewportBox.AbsolutePosition, SkinUI.ViewportBox.AbsoluteSize
+                if mp.X >= ap.X and mp.X <= ap.X + as.X and mp.Y >= ap.Y and mp.Y <= ap.Y + as.Y then
+                    SkinUI.OrbitDist = math.clamp(SkinUI.OrbitDist - inp.Position.Z * 0.35, 0.8, 16)
+                end
+            end
+        end))
+        track(RunService.RenderStepped:Connect(function(dt)
+            if Env.IsDestroyed or not SkinUI.Win.Visible then return end
+            if State.AutoSpinPreview and not SkinUI.OrbitDragging then SkinUI.OrbitYaw += dt * 0.55 end
+            local offset = (CFrame.Angles(0, SkinUI.OrbitYaw, 0) * CFrame.Angles(-SkinUI.OrbitPitch, 0, 0)) * Vector3.new(0, 0, SkinUI.OrbitDist)
+            SkinUI.Cam.CFrame = CFrame.lookAt(SkinUI.OrbitCenter + offset, SkinUI.OrbitCenter)
+        end))
+
+        track(SkinUI.SearchBox:GetPropertyChangedSignal("Text"):Connect(function() SkinUI.SearchQuery = SkinUI.SearchBox.Text or ""; SkinUI.rebuildGrid() end))
+        track(SkinUI.KillTrakBtn.MouseButton1Click:Connect(function() State.InspectStatTrak = not State.InspectStatTrak; SkinUI.selectEntry(State.SelectedEntry) end))
+        track(SkinUI.NameTagInput.FocusLost:Connect(function() State.InspectNameTag = SkinUI.NameTagInput.Text or ""; SkinUI.selectEntry(State.SelectedEntry) end))
+        track(SkinUI.KillsInput.FocusLost:Connect(function() State.InspectKills = tonumber(SkinUI.KillsInput.Text) or 1337; if State.InspectStatTrak then SkinUI.selectEntry(State.SelectedEntry) end end))
+
+        local chIdx = 0
+        track(SkinUI.CharmCycleBtn.MouseButton1Click:Connect(function()
+            if #Data.Charms == 0 then return end
+            chIdx = (chIdx % #Data.Charms) + 1
+            State.InspectCharmSkin = Data.Charms[chIdx].skin
+            State.InspectCharmPattern = 1
+            SkinUI.selectEntry(State.SelectedEntry)
+        end))
+        track(SkinUI.CharmClearBtn.MouseButton1Click:Connect(function() State.InspectCharmSkin = ""; SkinUI.selectEntry(State.SelectedEntry) end))
+        track(SkinUI.CharmPatBtn.MouseButton1Click:Connect(function()
+            local maxPat = 16
+            for _, c in ipairs(Data.Charms) do
+                if c.skin == State.InspectCharmSkin and type(c.charmImages) == "table" and #c.charmImages > 0 then maxPat = #c.charmImages; break end
+            end
+            State.InspectCharmPattern = (State.InspectCharmPattern % maxPat) + 1
+            SkinUI.selectEntry(State.SelectedEntry)
+        end))
+        for p = 1, 4 do
+            track(SkinUI.CharmPosBtns[p].MouseButton1Click:Connect(function()
+                State.InspectCharmPos = tostring(p); SkinUI.selectEntry(State.SelectedEntry)
+            end))
+        end
+
+        track(SkinUI.AutoSpinBtn.MouseButton1Click:Connect(function()
+            State.AutoSpinPreview = not State.AutoSpinPreview
+            SkinUI.AutoSpinBtn.Text = State.AutoSpinPreview and "SPIN: ON" or "SPIN: OFF"
+            SkinUI.AutoSpinBtn.TextColor3 = State.AutoSpinPreview and C.ACCENT or C.TEXT_DIM
+        end))
+
+        track(SkinUI.StudioInspectBtn.MouseButton1Click:Connect(function()
+            local e = State.SelectedEntry
+            if not e or not Modules.Router then return end
+            local stVal = State.InspectStatTrak and (tonumber(SkinUI.KillsInput.Text) or 1337) or false
+            local charmPayload = (State.InspectCharmSkin ~= "" and e.type == "Weapon") and {
+                Skin = State.InspectCharmSkin, Pattern = State.InspectCharmPattern, Position = State.InspectCharmPos
+            } or false
+            callRestored(Modules.Router.broadcastRouter, "WeaponInspect",
+                e.weapon, e.skin, State.InspectFloat, stVal,
+                (State.InspectNameTag ~= "" and State.InspectNameTag or false),
+                charmPayload, {}, e.type, (e.type == "Charm" and State.InspectCharmPattern or nil),
+                HttpService:GenerateGUID(false), 1337, true
+            )
+        end))
+
+        track(SkinUI.ResetAllBtn.MouseButton1Click:Connect(function()
+            State.Overrides.Weapons = {}
+            State.Overrides.Knife = nil
+            State.Overrides.Glove = nil
+            State.Overrides.Badge = nil
+            State.InspectCharmSkin = ""
+            State.InspectNameTag = ""
+            SkinUI.NameTagInput.Text = ""
+            table.clear(Applier.AppliedSigs)
+            Applier.fireChanged()   -- badges clear instantly
+            pcall(function()
+                LocalPlayer:SetAttribute("EquippedGloves", nil)
+                local char = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(LocalPlayer.Name) or LocalPlayer.Character
+                if char then char:SetAttribute("EquippedGloves", nil) end
+            end)
+            pcall(Applier.applyAllLive, true)
+            if State.SelectedEntry then SkinUI.selectEntry(State.SelectedEntry) end
+            notifyStatus("ALL SKINS RESET TO FACTORY STOCK", C.RED)
+        end))
+
+        track(SkinUI.ApplyBtn.MouseButton1Click:Connect(function()
+            local e = State.SelectedEntry
+            if not e then return end
+            if e.type == "Charm" then
+                State.InspectCharmSkin = e.skin
+                local applied = false
+                local ic = Modules.InventoryController
+                if ic then
+                    callRestored(function()
+                        local peek = ic.peekCurrentEquippedForMovement and ic.peekCurrentEquippedForMovement()
+                        if peek and peek.Name then
+                            local ex = State.Overrides.Weapons[peek.Name] or { Name = peek.Name, Skin = peek.Skin or "Stock", Float = peek.Float or 0.01, Type = peek.Type or "Weapon" }
+                            ex.Charm = { _id = HttpService:GenerateGUID(false), Skin = e.skin, Pattern = State.InspectCharmPattern, Position = State.InspectCharmPos }
+                            Applier.applySkinConfig(ex)
+                            applied = true
+                        end
+                    end)
+                end
+                if not applied then notifyStatus(("CHARM ARMED: %s #%d"):format(e.skin, State.InspectCharmPattern), C.GOLD) end
+            else
+                local charmPayload = (State.InspectCharmSkin ~= "" and e.type == "Weapon") and {
+                    _id = HttpService:GenerateGUID(false), Skin = State.InspectCharmSkin, Pattern = State.InspectCharmPattern, Position = State.InspectCharmPos
+                } or false
+                Applier.applySkinConfig({
+                    Type = e.type, Name = e.weapon, Skin = e.skin, Rarity = e.rarity, Float = State.InspectFloat,
+                    StatTrack = (e.type == "Weapon" or e.type == "Melee") and (State.InspectStatTrak and (tonumber(SkinUI.KillsInput.Text) or 1337) or false) or false,
+                    NameTag = (State.InspectNameTag ~= "" and State.InspectNameTag or false),
+                    Charm = charmPayload,
+                    Pattern = tonumber(string.match(e.skin, "_PATTERN_(%d+)$")),
+                })
+            end
+            SkinUI.refreshActive()
+        end))
+
+        track(SkinUI.LiveBtn.MouseButton1Click:Connect(function()
+            State.LiveForceApply = not State.LiveForceApply
+            SkinUI.LiveBtn.Text = State.LiveForceApply and "LIVE APPLY: ON" or "LIVE APPLY: OFF"
+            SkinUI.LiveBtn.BackgroundColor3 = State.LiveForceApply and C.ACCENT_DIM or C.CARD_ALT
+            SkinUI.LiveBtn.TextColor3 = State.LiveForceApply and C.ACCENT or C.TEXT_DIM
+        end))
+        track(SkinUI.SyncBtn.MouseButton1Click:Connect(function()
+            State.InjectToGameMenu = not State.InjectToGameMenu; State.SyncCasesToMenuInv = State.InjectToGameMenu
+            SkinUI.SyncBtn.Text = State.InjectToGameMenu and "MENU INV SYNC: ON" or "MENU INV SYNC: OFF"
+            SkinUI.SyncBtn.BackgroundColor3 = State.InjectToGameMenu and C.ACCENT_DIM or C.CARD_ALT
+            SkinUI.SyncBtn.TextColor3 = State.InjectToGameMenu and C.ACCENT or C.TEXT_DIM
+        end))
+        -- Any change to the overrides (apply / reset / equip from CASES / profile load) restyles the cards instantly
+        Applier.onChanged(function() SkinUI.refreshActive() end)
+    end
+
+
+--///cases ui
+    local CaseUI = {
+        ActiveFilter = "ALL",
+        FilterBtns = {},
+    }
+
+    do
+        CaseUI.Gui = UnbrandedGui
+        CaseUI.Win = win
+        CaseUI.StatusLabel = UnbrandedUI.StatusLabel
+
+        local left = UI.frame(TabCases, { Color = C.SIDE, Size = UDim2.new(0, 320, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        UI.frame(left, { Color = C.BORDER, Size = UDim2.new(0, 1, 1, 0), Pos = UDim2.new(1, -1, 0, 0) })
+
+        local cSearch = Instance.new("TextBox")
+        cSearch.BackgroundColor3 = C.INPUT
+        cSearch.BorderSizePixel = 0
+        cSearch.Font = C.FONT
+        cSearch.PlaceholderText = "Search case / package / capsule..."
+        cSearch.PlaceholderColor3 = C.TEXT_DIM
+        cSearch.Text = ""
+        cSearch.TextColor3 = C.TEXT
+        cSearch.TextSize = 11
+        cSearch.ClearTextOnFocus = false
+        cSearch.Size = UDim2.new(1, -16, 0, 24)
+        cSearch.Position = UDim2.fromOffset(8, 8)
+        cSearch.Parent = left
+        UI.addStroke(cSearch, C.BORDER_HI, 1)
+        UI.addCorner(cSearch, 2)
+        local cp = Instance.new("UIPadding")
+        cp.PaddingLeft = UDim.new(0, 6)
+        cp.Parent = cSearch
+        CaseUI.SearchBox = cSearch
+
+        local ctBar = UI.frame(left, { Trans = 1, Size = UDim2.new(1, -16, 0, 22), Pos = UDim2.fromOffset(8, 36) })
+        local ctl = Instance.new("UIListLayout")
+        ctl.FillDirection = Enum.FillDirection.Horizontal
+        ctl.Padding = UDim.new(0, 4)
+        ctl.Parent = ctBar
+        CaseUI.TypeBar = ctBar
+
+        local gbBar = UI.frame(left, { Trans = 1, Size = UDim2.new(1, -16, 0, 24), Pos = UDim2.fromOffset(8, 62) })
+        CaseUI.Add10AllBtn = UI.button(gbBar, { Text = "+10 ALL CASES", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.new(0.55, -4, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        CaseUI.ClearStashBtn = UI.button(gbBar, { Text = "CLEAR STASH", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 9, Size = UDim2.new(0.45, -4, 1, 0), Pos = UDim2.new(0.55, 4, 0, 0) })
+
+        local catScroll = Instance.new("ScrollingFrame")
+        catScroll.BackgroundColor3 = C.INPUT
+        catScroll.BorderSizePixel = 0
+        catScroll.ScrollBarThickness = 4
+        catScroll.ScrollBarImageColor3 = C.GOLD
+        catScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        catScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        catScroll.Size = UDim2.new(1, -16, 1, -96)
+        catScroll.Position = UDim2.fromOffset(8, 90)
+        catScroll.Parent = left
+        UI.addStroke(catScroll, C.BORDER, 1)
+        local ccl = Instance.new("UIListLayout"); ccl.Padding = UDim.new(0, 5); ccl.Parent = catScroll
+        local ccp = Instance.new("UIPadding"); ccp.PaddingLeft = UDim.new(0, 5); ccp.PaddingRight = UDim.new(0, 5); ccp.PaddingTop = UDim.new(0, 5); ccp.Parent = catScroll
+        CaseUI.CatalogScroll = catScroll
+
+        local right = UI.frame(TabCases, { Color = C.BG, Size = UDim2.new(1, -320, 1, 0), Pos = UDim2.fromOffset(320, 0) })
+
+        local selHdr = UI.frame(right, { Color = C.CARD, Size = UDim2.new(1, -16, 0, 68), Pos = UDim2.fromOffset(8, 8) })
+        UI.addStroke(selHdr, C.BORDER_HI, 1); UI.addCorner(selHdr, 2)
+        local sImg = Instance.new("ImageLabel")
+        sImg.BackgroundTransparency = 1; sImg.ScaleType = Enum.ScaleType.Fit
+        sImg.Size = UDim2.fromOffset(56, 56); sImg.Position = UDim2.fromOffset(6, 6); sImg.Parent = selHdr
+        CaseUI.SelImg = sImg
+        CaseUI.SelTitle = UI.label(selHdr, { Text = "SELECT A CASE", TextColor = C.GOLD, TextSize = 13, Size = UDim2.new(1, -180, 0, 20), Pos = UDim2.fromOffset(68, 6) })
+        CaseUI.SelOdds = UI.label(selHdr, { Text = "Click any case on the left to add cases to inventory.", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -76, 0, 34), Pos = UDim2.fromOffset(68, 28), Wrapped = true })
+        CaseUI.SelStashBadge = UI.label(selHdr, { Text = "INVENTORY: 0", TextColor = C.ACCENT, TextSize = 10, XAlign = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(130, 20), Pos = UDim2.new(1, -138, 0, 6) })
+
+        local actCard = UI.frame(right, { Color = C.SIDE, Size = UDim2.new(1, -16, 0, 42), Pos = UDim2.fromOffset(8, 82) })
+        UI.addStroke(actCard, C.BORDER, 1); UI.addCorner(actCard, 2)
+
+        local row1 = UI.frame(actCard, { Trans = 1, Size = UDim2.new(1, -12, 0, 28), Pos = UDim2.fromOffset(6, 7) })
+        local r1Layout = Instance.new("UIListLayout"); r1Layout.FillDirection = Enum.FillDirection.Horizontal; r1Layout.Padding = UDim.new(0, 6); r1Layout.Parent = row1
+        CaseUI.Add1CaseBtn = UI.button(row1, { Text = "+1 CASE", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 10, Size = UDim2.new(0.18, -4, 1, 0) })
+        CaseUI.Add5CasesBtn = UI.button(row1, { Text = "+5 CASES", Color = C.CARD_ALT, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 10, Size = UDim2.new(0.18, -4, 1, 0) })
+        CaseUI.Add10CasesBtn = UI.button(row1, { Text = "+10 CASES", Color = C.CARD_ALT, BorderColor = C.GOLD, TextColor = C.GOLD, TextSize = 10, Size = UDim2.new(0.20, -4, 1, 0) })
+        CaseUI.Add25CasesBtn = UI.button(row1, { Text = "+25 CASES", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT, TextSize = 10, Size = UDim2.new(0.20, -4, 1, 0) })
+        CaseUI.ClearThisCaseBtn = UI.button(row1, { Text = "CLEAR CASES", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 9, Size = UDim2.new(0.24, -4, 1, 0) })
+
+        local contHdr = UI.frame(right, { Trans = 1, Size = UDim2.new(1, -16, 0, 18), Pos = UDim2.fromOffset(8, 130) })
+        CaseUI.ContentsTitle = UI.label(contHdr, { Text = "POSSIBLE DROPS IN THIS CASE", TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.new(1, 0, 1, 0) })
+
+        local bScroll = Instance.new("ScrollingFrame")
+        bScroll.BackgroundColor3 = C.INPUT; bScroll.BorderSizePixel = 0
+        bScroll.ScrollBarThickness = 4; bScroll.ScrollBarImageColor3 = C.GOLD; bScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; bScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        bScroll.Size = UDim2.new(1, -16, 1, -156); bScroll.Position = UDim2.fromOffset(8, 150); bScroll.Parent = right; UI.addStroke(bScroll, C.BORDER, 1)
+        local cbl = Instance.new("UIListLayout"); cbl.Padding = UDim.new(0, 4); cbl.Parent = bScroll
+        local cbp = Instance.new("UIPadding"); cbp.PaddingLeft = UDim.new(0, 6); cbp.PaddingRight = UDim.new(0, 6); cbp.PaddingTop = UDim.new(0, 6); cbp.Parent = bScroll
+        CaseUI.BottomScroll = bScroll
+    end
+
+    function CaseUI.updateHeaders()
+        local totCases = 0
+        for _, v in pairs(State.CaseStash) do totCases += v end
+        CaseUI.StatusLabel.Text = ("STASH: %d CASES · %d SERIES AVAILABLE"):format(totCases, #Data.RawCases)
+
+        local cObj = State.SelectedCase
+        if cObj then
+            local cid = cObj.caseId or cObj.name
+            local cCount = State.CaseStash[cid] or 0
+            CaseUI.SelStashBadge.Text = ("INVENTORY: %d"):format(cCount)
+        end
+    end
+
+    function CaseUI.addCases(caseObj, qty)
+        if not caseObj then return end
+        local cid = caseObj.caseId or caseObj.name
+        State.CaseStash[cid] = (State.CaseStash[cid] or 0) + qty
+        if State.SyncCasesToMenuInv and Modules.DataController then
+            local batch = {}
+            local bType = caseObj.caseType or "Case"
+            for _ = 1, math.min(qty, 50) do
+                table.insert(batch, Applier.makeItemStruct({
+                    Type = bType,
+                    Name = bType,
+                    Skin = caseObj.name,
+                    Rarity = caseObj.caseRarity or "Red",
+                    Float = 0,
+                    Origin = "CaseGatherer",
+                }))
+            end
+            callRestored(function()
+                Modules.DataController.ApplyInventoryDelta(LocalPlayer, batch, {})
+            end)
+        end
+        CaseUI.updateHeaders()
+        CaseUI.rebuildCatalog()
+        notifyStatus(("ADDED %dx %s TO INVENTORY"):format(qty, string.upper(caseObj.name)), C.ACCENT)
+    end
+
+    function CaseUI.clearCaseItems(caseObj)
+        if not caseObj then return end
+        local cid = caseObj.caseId or caseObj.name
+        State.CaseStash[cid] = 0
+        CaseUI.updateHeaders()
+        CaseUI.rebuildCatalog()
+        notifyStatus("CLEARED " .. string.upper(caseObj.name) .. " STASH", C.RED)
+    end
+
+    function CaseUI.rebuildBottom()
+        for _, ch in ipairs(CaseUI.BottomScroll:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
+        local cObj = State.SelectedCase; if not cObj then return end
+        local pool = {}
+        for _, sp in ipairs(cObj.specialContents or {}) do table.insert(pool, sp) end
+        for _, ct in ipairs(cObj.contents or {}) do table.insert(pool, ct) end
+        table.sort(pool, function(a, b) return (C.RARITY_RANK[a.rarity] or 0) > (C.RARITY_RANK[b.rarity] or 0) end)
+
+        CaseUI.ContentsTitle.Text = ("POSSIBLE DROPS IN THIS CASE (%d ITEMS)"):format(#pool)
+
+        for _, it in ipairs(pool) do
+            local sk = it.skin or {}; local wName, sName = sk.weaponName or "?", sk.skinName or "?"
+            local rCol = Helpers.getRarityColor(it.rarity or "Blue")
+            local sInfo = Data.RawSkins[wName] and Data.RawSkins[wName][sName]
+            local row = UI.frame(CaseUI.BottomScroll, { Color = C.CARD, Size = UDim2.new(1, -4, 0, 44) })
+            UI.addStroke(row, C.BORDER, 1); UI.addCorner(row, 2); UI.frame(row, { Color = rCol, Size = UDim2.new(0, 3, 1, 0) })
+            local img = Instance.new("ImageLabel"); img.BackgroundTransparency = 1; img.ScaleType = Enum.ScaleType.Fit
+            img.Image = Helpers.getThumbAsset(sInfo, 0.05, 1); img.Size = UDim2.fromOffset(36, 36); img.Position = UDim2.fromOffset(8, 4); img.Parent = row
+            UI.label(row, { Text = ("%s%s | %s"):format(it.isSpecial and "★ " or "", wName, Helpers.cleanSkin(sName)), TextColor = rCol, TextSize = 11, Size = UDim2.new(1, -160, 0, 18), Pos = UDim2.fromOffset(50, 4) })
+            UI.label(row, { Text = ("%s · %s"):format(it.rarity or "?", sk.type or "Weapon"), TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -160, 0, 14), Pos = UDim2.fromOffset(50, 24) })
+            
+            local pb = UI.button(row, { Text = "3D VIEW", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT, TextSize = 9, Size = UDim2.fromOffset(60, 24), Pos = UDim2.new(1, -138, 0, 10) })
+            local eb = UI.button(row, { Text = "EQUIP", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.fromOffset(68, 24), Pos = UDim2.new(1, -74, 0, 10) })
+
+            track(pb.MouseButton1Click:Connect(function()
+                for _, e in ipairs(Data.SkinsByWeapon[wName] or {}) do
+                    if e.skin == sName then
+                        UnbrandedUI.switchTab("SKINS")
+                        win.Visible = true
+                        SkinUI.selectEntry(e)
+                        break
+                    end
+                end
+            end))
+
+            track(eb.MouseButton1Click:Connect(function()
+                Applier.applySkinConfig({
+                    Type = sk.type or "Weapon",
+                    Name = wName,
+                    Skin = sName,
+                    Rarity = it.rarity or "Blue",
+                    Float = 0.015,
+                    StatTrack = false,
+                    NameTag = false,
+                })
+                notifyStatus(("EQUIPPED: %s | %s"):format(wName, Helpers.cleanSkin(sName)), C.ACCENT)
+            end))
+        end
+    end
+
+    function CaseUI.refreshSelected()
+        local cObj = State.SelectedCase; if not cObj then return end
+        CaseUI.SelTitle.Text = string.upper(cObj.name or "CASE")
+        CaseUI.SelTitle.TextColor3 = Helpers.getRarityColor(cObj.caseRarity or "Special")
+        CaseUI.SelImg.Image = cObj.imageAssetId or ""
+        local parts = {}
+        for _, rc in ipairs(cObj.rarityChances or {}) do table.insert(parts, ("%s %.1f%%"):format(rc.rarity, rc.chance)) end
+        if tonumber(cObj.specialChance) and tonumber(cObj.specialChance) > 0 then table.insert(parts, ("Special %.2f%%"):format(cObj.specialChance)) end
+        CaseUI.SelOdds.Text = (#parts > 0) and table.concat(parts, " · ") or (cObj.description or "Drops CS2 style skins.")
+        CaseUI.updateHeaders()
+        CaseUI.rebuildBottom()
+    end
+
+    function CaseUI.rebuildCatalog()
+        for _, ch in ipairs(CaseUI.CatalogScroll:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
+        local q = string.lower(CaseUI.SearchBox.Text or "")
+        for _, cObj in ipairs(Data.RawCases) do
+            local cType = cObj.caseType or "Case"
+            local mType = (CaseUI.ActiveFilter == "ALL") or (CaseUI.ActiveFilter == cType) or (CaseUI.ActiveFilter == "CASES" and cType == "Case")
+            local mQ = (q == "" or string.find(string.lower(cObj.name .. " " .. cType), q, 1, true))
+            if mType and mQ then
+                local cid = cObj.caseId or cObj.name
+                local count = State.CaseStash[cid] or 0
+                local isSel = (State.SelectedCase == cObj)
+                local row = UI.frame(CaseUI.CatalogScroll, { Color = isSel and C.CARD_ALT or C.CARD, Size = UDim2.new(1, -4, 0, 48) })
+                UI.addStroke(row, isSel and C.GOLD or C.BORDER, 1); UI.addCorner(row, 2)
+                
+                local img = Instance.new("ImageLabel"); img.BackgroundTransparency = 1; img.ScaleType = Enum.ScaleType.Fit
+                img.Image = cObj.imageAssetId or ""; img.Size = UDim2.fromOffset(40, 40); img.Position = UDim2.fromOffset(5, 4); img.Parent = row
+
+                local sb = Instance.new("TextButton"); sb.BackgroundTransparency = 1; sb.Text = ""; sb.Size = UDim2.new(1, -125, 1, 0); sb.Position = UDim2.fromOffset(48, 0); sb.Parent = row
+                track(sb.MouseButton1Click:Connect(function() State.SelectedCase = cObj; CaseUI.refreshSelected(); CaseUI.rebuildCatalog() end))
+
+                UI.label(sb, { Text = cObj.name, TextColor = isSel and C.GOLD or C.TEXT, TextSize = 11, Size = UDim2.new(1, 0, 0, 18), Pos = UDim2.fromOffset(0, 4) })
+                UI.label(sb, { Text = ("%s · In Inventory: %d"):format(cType, count), TextColor = count > 0 and C.ACCENT or C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, 0, 0, 14), Pos = UDim2.fromOffset(0, 24) })
+
+                local a1 = UI.button(row, { Text = "+1", Color = C.CARD_ALT, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.fromOffset(34, 22), Pos = UDim2.new(1, -114, 0, 13) })
+                local a5 = UI.button(row, { Text = "+5", Color = C.CARD_ALT, BorderColor = C.GOLD, TextColor = C.GOLD, TextSize = 9, Size = UDim2.fromOffset(34, 22), Pos = UDim2.new(1, -76, 0, 13) })
+                local a10 = UI.button(row, { Text = "+10", Color = C.CARD_ALT, BorderColor = C.PINK, TextColor = C.PINK, TextSize = 9, Size = UDim2.fromOffset(34, 22), Pos = UDim2.new(1, -38, 0, 13) })
+
+                track(a1.MouseButton1Click:Connect(function() CaseUI.addCases(cObj, 1); State.SelectedCase = cObj; CaseUI.refreshSelected() end))
+                track(a5.MouseButton1Click:Connect(function() CaseUI.addCases(cObj, 5); State.SelectedCase = cObj; CaseUI.refreshSelected() end))
+                track(a10.MouseButton1Click:Connect(function() CaseUI.addCases(cObj, 10); State.SelectedCase = cObj; CaseUI.refreshSelected() end))
+            end
+        end
+    end
+
+    do
+        for _, fName in ipairs({ "ALL", "CASES", "PACKAGES", "CAPSULES" }) do
+            local on = (CaseUI.ActiveFilter == fName)
+            local fb = UI.button(CaseUI.TypeBar, {
+                Text = fName,
+                Color = on and C.ACCENT_DIM or C.CARD,
+                BorderColor = on and C.ACCENT or C.BORDER,
+                TextColor = on and C.ACCENT or C.TEXT_DIM,
+                TextSize = 9,
+                Size = UDim2.fromOffset(68, 20)
+            })
+            CaseUI.FilterBtns[fName] = fb
+            track(fb.MouseButton1Click:Connect(function()
+                CaseUI.ActiveFilter = fName
+                for k, b in pairs(CaseUI.FilterBtns) do
+                    local isF = (k == fName)
+                    b.BackgroundColor3 = isF and C.ACCENT_DIM or C.CARD
+                    b.BorderColor3 = isF and C.ACCENT or C.BORDER
+                    b.TextColor3 = isF and C.ACCENT or C.TEXT_DIM
+                end
+                CaseUI.rebuildCatalog()
+            end))
+        end
+
+        track(CaseUI.SearchBox:GetPropertyChangedSignal("Text"):Connect(function() CaseUI.rebuildCatalog() end))
+
+        track(CaseUI.Add10AllBtn.MouseButton1Click:Connect(function()
+            for _, c in ipairs(Data.RawCases) do CaseUI.addCases(c, 10) end
+            notifyStatus("ADDED +10 OF ALL CASES TO INVENTORY!", C.ACCENT)
+        end))
+
+        track(CaseUI.ClearStashBtn.MouseButton1Click:Connect(function()
+            State.CaseStash = {}
+            CaseUI.updateHeaders()
+            CaseUI.rebuildCatalog()
+            notifyStatus("CLEARED CASE STASH", C.RED)
+        end))
+
+        track(CaseUI.Add1CaseBtn.MouseButton1Click:Connect(function() CaseUI.addCases(State.SelectedCase, 1) end))
+        track(CaseUI.Add5CasesBtn.MouseButton1Click:Connect(function() CaseUI.addCases(State.SelectedCase, 5) end))
+        track(CaseUI.Add10CasesBtn.MouseButton1Click:Connect(function() CaseUI.addCases(State.SelectedCase, 10) end))
+        track(CaseUI.Add25CasesBtn.MouseButton1Click:Connect(function() CaseUI.addCases(State.SelectedCase, 25) end))
+        track(CaseUI.ClearThisCaseBtn.MouseButton1Click:Connect(function() CaseUI.clearCaseItems(State.SelectedCase) end))
+    end
+
+--///workshop ui
+    local WorkshopUI = {
+        ActiveCategory = "ALL",
+        OrbitYaw = 1.25,
+        OrbitPitch = 0.2,
+        OrbitDist = 4.2,
+        OrbitCenter = Vector3.zero,
+        OrbitDragging = false,
+        OrbitLastPos = nil,
+    }
+
+    do
+        WorkshopUI.Win = win
+
+        local wpnCol = UI.frame(TabWorkshop, { Color = C.SIDE, Size = UDim2.new(0, 150, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        UI.label(wpnCol, { Text = "WEAPONS & KNIVES", TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.new(1, -12, 0, 24), Pos = UDim2.fromOffset(8, 4) })
+        local wpnScroll = Instance.new("ScrollingFrame")
+        wpnScroll.BackgroundTransparency = 1; wpnScroll.BorderSizePixel = 0; wpnScroll.ScrollBarThickness = 3
+        wpnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; wpnScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        wpnScroll.Size = UDim2.new(1, -10, 1, -32); wpnScroll.Position = UDim2.fromOffset(5, 28); wpnScroll.Parent = wpnCol
+        local wLayout = Instance.new("UIListLayout"); wLayout.Padding = UDim.new(0, 3); wLayout.Parent = wpnScroll
+        WorkshopUI.WpnScroll = wpnScroll
+
+        local prevCol = UI.frame(TabWorkshop, { Color = C.BG, Size = UDim2.new(0, 360, 1, 0), Pos = UDim2.fromOffset(150, 0) })
+        UI.frame(prevCol, { Color = C.BORDER, Size = UDim2.new(0, 1, 1, 0), Pos = UDim2.new(1, -1, 0, 0) })
+        
+        local vpFrame = Instance.new("ViewportFrame")
+        vpFrame.BackgroundTransparency = 1; vpFrame.BorderSizePixel = 0
+        vpFrame.Size = UDim2.new(1, -16, 1, -64); vpFrame.Position = UDim2.fromOffset(8, 8); vpFrame.Parent = prevCol
+        vpFrame.Ambient = Color3.fromRGB(180, 180, 195)
+        vpFrame.LightColor = Color3.fromRGB(255, 255, 255)
+        vpFrame.LightDirection = Vector3.new(-1, -1, -1)
+
+        local cam = Instance.new("Camera"); cam.FieldOfView = 50; cam.Parent = vpFrame
+        vpFrame.CurrentCamera = cam
+        local world = Instance.new("WorldModel"); world.Parent = vpFrame
+        WorkshopUI.World = world; WorkshopUI.Camera = cam; WorkshopUI.VpFrame = vpFrame
+
+        local prevBadge = UI.frame(prevCol, { Color = C.SIDE, Size = UDim2.new(1, -16, 0, 42), Pos = UDim2.new(0, 8, 1, -50) })
+        UI.addStroke(prevBadge, C.BORDER, 1); UI.addCorner(prevBadge, 2)
+        local wpnTitleLbl = UI.label(prevBadge, { Text = "AK-47 // WORKSHOP STUDIO", TextColor = C.TEXT, TextSize = 11, Size = UDim2.new(1, -12, 0, 18), Pos = UDim2.fromOffset(8, 2) })
+        local partSubLbl = UI.label(prevBadge, { Text = "PART: ALL PARTS | ROTATE: DRAG PREVIEW", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -12, 0, 16), Pos = UDim2.fromOffset(8, 20) })
+        WorkshopUI.TitleLbl = wpnTitleLbl; WorkshopUI.SubLbl = partSubLbl
+
+        local ctrlCol = UI.frame(TabWorkshop, { Color = C.BG, Size = UDim2.new(1, -510, 1, 0), Pos = UDim2.fromOffset(510, 0) })
+        local ctrlScroll = Instance.new("ScrollingFrame")
+        ctrlScroll.BackgroundTransparency = 1; ctrlScroll.BorderSizePixel = 0; ctrlScroll.ScrollBarThickness = 3
+        ctrlScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; ctrlScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        ctrlScroll.Size = UDim2.new(1, -16, 1, -12); ctrlScroll.Position = UDim2.fromOffset(8, 6); ctrlScroll.Parent = ctrlCol
+        local ctrlLayout = Instance.new("UIListLayout"); ctrlLayout.Padding = UDim.new(0, 7); ctrlLayout.SortOrder = Enum.SortOrder.LayoutOrder; ctrlLayout.Parent = ctrlScroll
+        WorkshopUI.CtrlLayout = ctrlLayout
+
+        local function curWpn() return State.Workshop.ActiveWeapon or "AK-47" end
+        local function curPart() return State.Workshop.ActivePart or "All Parts" end
+
+        -- Colors are immutable userdata, so a plain recursive copy is enough (JSON can NOT encode Color3)
+        local function deepCopy(v)
+            if type(v) ~= "table" then return v end
+            local out = {}
+            for k, x in pairs(v) do out[k] = deepCopy(x) end
+            return out
+        end
+
+        local function afterEdit()
+            WorkshopUI.populateWeapons()
+            WorkshopUI.refreshControls()
+            WorkshopUI.refreshPreview()
+            Applier.applyAllLive(true)
+        end
+        local function setProp(prop, val)
+            WorkshopEngine.setPartProperty(curWpn(), curPart(), prop, val)
+            afterEdit()
+        end
+
+        -- ENABLE toggle: the preview always shows your edits, this decides if they are applied to the real in-game gun
+        WorkshopUI.ToggleBtn = UI.button(ctrlScroll, { Text = "ENABLE FOR AK-47", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT_DIM, TextSize = 11, Size = UDim2.new(1, 0, 0, 28) })
+        WorkshopUI.ToggleBtn.LayoutOrder = 1
+        track(WorkshopUI.ToggleBtn.MouseButton1Click:Connect(function()
+            local wCfg = WorkshopEngine.getWeaponConfig(curWpn())
+            wCfg.Enabled = not wCfg.Enabled
+            if wCfg.Enabled then
+                notifyStatus("WORKSHOP SKIN ENABLED FOR " .. string.upper(curWpn()), C.PINK)
+            else
+                notifyStatus("WORKSHOP SKIN DISABLED FOR " .. string.upper(curWpn()), C.TEXT_DIM)
+            end
+            afterEdit()
+        end))
+
+        -- SECTION: PRESETS
+        local presetHdr = UI.label(ctrlScroll, { Text = "STYLE PRESETS (ONE CLICK)", TextColor = C.PINK, TextSize = 10, Size = UDim2.new(1, 0, 0, 18) })
+        presetHdr.LayoutOrder = 2
+        local presetRows = math.ceil(#WorkshopEngine.Presets / 3)
+        local presetBox = UI.frame(ctrlScroll, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 10 + presetRows * 26) })
+        presetBox.LayoutOrder = 3
+        UI.addStroke(presetBox, C.BORDER, 1); UI.addCorner(presetBox, 2)
+        do
+            local pad = Instance.new("UIPadding")
+            pad.PaddingLeft = UDim.new(0, 5); pad.PaddingRight = UDim.new(0, 5); pad.PaddingTop = UDim.new(0, 5); pad.PaddingBottom = UDim.new(0, 5)
+            pad.Parent = presetBox
+            local pg = Instance.new("UIGridLayout")
+            pg.CellSize = UDim2.new(1 / 3, -3, 0, 22); pg.CellPadding = UDim2.fromOffset(4, 4)
+            pg.SortOrder = Enum.SortOrder.LayoutOrder; pg.Parent = presetBox
+            for i, preset in ipairs(WorkshopEngine.Presets) do
+                local pc = preset.Color or Color3.fromRGB(120, 120, 130)
+                local pb = UI.button(presetBox, {
+                    Text = preset.name, Color = pc:Lerp(Color3.new(0, 0, 0), 0.62), BorderColor = pc,
+                    TextColor = Color3.fromRGB(255, 255, 255), TextSize = 9,
+                })
+                pb.LayoutOrder = i
+                track(pb.MouseButton1Click:Connect(function()
+                    WorkshopEngine.applyPreset(curWpn(), preset)
+                    State.Workshop.ActivePart = "All Parts"
+                    WorkshopUI.updatePartChoices()
+                    afterEdit()
+                    notifyStatus(("PRESET '%s' APPLIED TO %s"):format(string.upper(preset.name), string.upper(curWpn())), C.PINK)
+                end))
+            end
+        end
+
+        -- SECTION: PART SELECTION & STYLING
+        local s1Header = UI.label(ctrlScroll, { Text = "PART CUSTOMIZATION & WRAPS", TextColor = C.PINK, TextSize = 10, Size = UDim2.new(1, 0, 0, 18) })
+        s1Header.LayoutOrder = 4
+
+        local partCycler = UI.cycler(ctrlScroll, {
+            Title = "SELECT PART",
+            TitleWidth = 84,
+            Choices = { "All Parts" },
+            Current = State.Workshop.ActivePart or "All Parts",
+            TextColor = C.PINK,
+            OnChanged = function(pName)
+                State.Workshop.ActivePart = pName
+                WorkshopUI.refreshControls()
+                partSubLbl.Text = ("PART: %s | ROTATE: DRAG PREVIEW"):format(string.upper(pName))
+            end
+        })
+        partCycler.Frame.LayoutOrder = 5
+        WorkshopUI.PartCycler = partCycler
+
+        local matCycler = UI.cycler(ctrlScroll, {
+            Title = "MATERIAL",
+            TitleWidth = 84,
+            Choices = WorkshopEngine.MaterialChoices,
+            Current = "Original",
+            TextColor = C.TEXT,
+            OnChanged = function(matName) setProp("Material", matName) end
+        })
+        matCycler.Frame.LayoutOrder = 6
+        WorkshopUI.MatCycler = matCycler
+
+        -- Color palette (20 swatches) + hex input + ORIGINAL (clears the color override)
+        local palRows = math.ceil(#WorkshopEngine.Palette / 10)
+        local colBox = UI.frame(ctrlScroll, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 22 + palRows * 28 + 6) })
+        colBox.LayoutOrder = 7
+        UI.addStroke(colBox, C.BORDER, 1); UI.addCorner(colBox, 2)
+        UI.label(colBox, { Text = "PART COLOR PALETTE", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, -12, 0, 16), Pos = UDim2.fromOffset(6, 3) })
+        local palFrame = UI.frame(colBox, { Trans = 1, Size = UDim2.new(1, -12, 0, palRows * 28), Pos = UDim2.fromOffset(6, 22) })
+        do
+            local pgl = Instance.new("UIGridLayout")
+            pgl.CellSize = UDim2.new(0.1, -4, 0, 24); pgl.CellPadding = UDim2.fromOffset(4, 4)
+            pgl.SortOrder = Enum.SortOrder.LayoutOrder; pgl.Parent = palFrame
+            for i, col in ipairs(WorkshopEngine.Palette) do
+                local pb = UI.button(palFrame, { Text = "", Color = col, BorderColor = C.BORDER_HI })
+                pb.LayoutOrder = i
+                track(pb.MouseButton1Click:Connect(function() setProp("Color", col) end))
+            end
+        end
+
+        local hexBox = UI.frame(ctrlScroll, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 26) })
+        hexBox.LayoutOrder = 8
+        UI.addStroke(hexBox, C.BORDER, 1); UI.addCorner(hexBox, 2)
+        UI.label(hexBox, { Text = "HEX / R,G,B", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(72, 26), Pos = UDim2.fromOffset(6, 0) })
+        local hexInput = Instance.new("TextBox")
+        hexInput.BackgroundColor3 = C.INPUT; hexInput.BorderSizePixel = 0; hexInput.Font = C.FONT
+        hexInput.PlaceholderText = "#FFAA00 or 255,170,0"; hexInput.PlaceholderColor3 = C.TEXT_DIM
+        hexInput.Text = ""; hexInput.TextColor3 = C.TEXT; hexInput.TextSize = 10; hexInput.ClearTextOnFocus = false
+        hexInput.Size = UDim2.new(1, -140, 1, -4); hexInput.Position = UDim2.fromOffset(78, 2); hexInput.Parent = hexBox
+        local origColBtn = UI.button(hexBox, { Text = "ORIGINAL", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(56, 20), Pos = UDim2.new(1, -60, 0, 3) })
+        WorkshopUI.HexInput = hexInput
+        local function parseColor(s)
+            s = (tostring(s or ""):gsub("%s", ""))
+            local hex = s:match("^#?(%x%x%x%x%x%x)$")
+            if hex then
+                return Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+            end
+            local r, g, b = s:match("^(%d+),(%d+),(%d+)$")
+            if r then
+                return Color3.fromRGB(math.clamp(tonumber(r), 0, 255), math.clamp(tonumber(g), 0, 255), math.clamp(tonumber(b), 0, 255))
+            end
+            return nil
+        end
+        track(hexInput.FocusLost:Connect(function()
+            local c = parseColor(hexInput.Text)
+            if c then setProp("Color", c) else WorkshopUI.refreshControls() end
+        end))
+        track(origColBtn.MouseButton1Click:Connect(function() setProp("Color", nil) end))
+
+        -- Animated color effect
+        local fxCycler = UI.cycler(ctrlScroll, {
+            Title = "COLOR FX",
+            TitleWidth = 84,
+            Choices = WorkshopEngine.FxChoices,
+            Current = "None",
+            TextColor = Color3.fromRGB(255, 140, 220),
+            OnChanged = function(fx) setProp("ColorFx", fx) end
+        })
+        fxCycler.Frame.LayoutOrder = 9
+        WorkshopUI.FxCycler = fxCycler
+
+        local reflStepper = UI.stepper(ctrlScroll, {
+            Title = "REFLECTANCE", TitleWidth = 84, Min = 0, Max = 1, Step = 0.05, Value = 0, Format = "%.2f", TextColor = C.TEXT,
+            OnChanged = function(v) setProp("Reflectance", v > 0.001 and v or nil) end
+        })
+        reflStepper.Frame.LayoutOrder = 10
+        WorkshopUI.ReflStepper = reflStepper
+
+        local transStepper = UI.stepper(ctrlScroll, {
+            Title = "TRANSPARENCY", TitleWidth = 84, Min = 0, Max = 0.9, Step = 0.05, Value = 0, Format = "%.2f", TextColor = C.TEXT,
+            OnChanged = function(v) setProp("Transparency", v > 0.001 and v or nil) end
+        })
+        transStepper.Frame.LayoutOrder = 11
+        WorkshopUI.TransStepper = transStepper
+
+        -- Texture wrap: list only contains assets that were verified to load
+        local texCycler = UI.cycler(ctrlScroll, {
+            Title = "TEXTURE WRAP",
+            TitleWidth = 84,
+            Choices = WorkshopEngine.TextureChoices,
+            Current = "None",
+            TextColor = C.TEXT,
+            OnChanged = function(texName)
+                WorkshopEngine.setPartProperty(curWpn(), curPart(), "CustomAssetId", "")
+                setProp("Texture", texName)
+            end
+        })
+        texCycler.Frame.LayoutOrder = 12
+        WorkshopUI.TexCycler = texCycler
+
+        local customTexBox = UI.frame(ctrlScroll, { Color = C.CARD, Size = UDim2.new(1, 0, 0, 26) })
+        customTexBox.LayoutOrder = 13
+        UI.addStroke(customTexBox, C.BORDER, 1); UI.addCorner(customTexBox, 2)
+        UI.label(customTexBox, { Text = "CUSTOM ASSET ID", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.fromOffset(88, 26), Pos = UDim2.fromOffset(6, 0) })
+        local customInput = Instance.new("TextBox")
+        customInput.BackgroundColor3 = C.INPUT; customInput.BorderSizePixel = 0; customInput.Font = C.FONT
+        customInput.PlaceholderText = "rbxassetid:// (Paste texture ID)"; customInput.PlaceholderColor3 = C.TEXT_DIM
+        customInput.Text = ""; customInput.TextColor3 = C.TEXT; customInput.TextSize = 10
+        customInput.ClearTextOnFocus = false; customInput.Size = UDim2.new(1, -100, 1, -4); customInput.Position = UDim2.fromOffset(96, 2); customInput.Parent = customTexBox
+        track(customInput.FocusLost:Connect(function() setProp("CustomAssetId", customInput.Text) end))
+        WorkshopUI.CustomTexInput = customInput
+
+        local texNote = UI.label(ctrlScroll, { Text = "Checking built-in texture wraps...", TextColor = C.TEXT_DIM, TextSize = 9, Size = UDim2.new(1, 0, 0, 14) })
+        texNote.LayoutOrder = 14
+        task.spawn(function()
+            local CP = game:GetService("ContentProvider")
+            local good = { "None" }
+            for _, name in ipairs(WorkshopEngine.TextureCandidates) do
+                if Env.IsDestroyed then return end
+                local im = Instance.new("ImageLabel")
+                im.Image = WorkshopTextures[name]
+                local okLoad = false
+                pcall(function()
+                    CP:PreloadAsync({ im }, function(_, status) okLoad = (status == Enum.AssetFetchStatus.Success) end)
+                end)
+                im:Destroy()
+                if okLoad then table.insert(good, name) end
+            end
+            WorkshopEngine.TextureChoices = good
+            texCycler.SetChoices(good, "None")
+            texNote.Text = (#good > 1)
+                and (("%d built-in wraps verified. Paste your own asset ID above for more."):format(#good - 1))
+                or "No built-in wraps load right now - paste your own texture asset ID above."
+        end)
+
+        -- SECTION: GUN AURAS
+        local s2Header = UI.label(ctrlScroll, { Text = "WEAPON AURA (GLOWING EFFECTS)", TextColor = C.PINK, TextSize = 10, Size = UDim2.new(1, 0, 0, 18) })
+        s2Header.LayoutOrder = 15
+
+        local auraCycler = UI.cycler(ctrlScroll, {
+            Title = "AURA STYLE",
+            TitleWidth = 84,
+            Choices = { "None", "Celestial Nebula", "Cyber Glitch", "Hellfire Flame", "Lightning Spark", "Toxic Radiance", "Golden Deity", "Frost Glaze", "Void Eclipse", "Rainbow Prism" },
+            Current = State.Workshop.AuraStyle or "None",
+            TextColor = Color3.fromRGB(255, 140, 220),
+            OnChanged = function(styleName)
+                State.Workshop.AuraStyle = styleName
+                WorkshopUI.refreshPreview()
+                Applier.applyAllLive(true)
+            end
+        })
+        auraCycler.Frame.LayoutOrder = 16
+        WorkshopUI.AuraCycler = auraCycler
+
+        local auraIntensity = UI.stepper(ctrlScroll, {
+            Title = "AURA INTENSITY",
+            TitleWidth = 84,
+            Min = 0.25, Max = 4.0, Step = 0.25,
+            Value = State.Workshop.AuraIntensity or 1.0,
+            Format = "%.2fx",
+            TextColor = C.PINK,
+            OnChanged = function(val)
+                State.Workshop.AuraIntensity = val
+                WorkshopUI.refreshPreview()
+                Applier.applyAllLive(true)
+            end
+        })
+        auraIntensity.Frame.LayoutOrder = 17
+        WorkshopUI.AuraIntensity = auraIntensity
+
+        -- SECTION: CUSTOM BULLET TRACERS
+        local s3Header = UI.label(ctrlScroll, { Text = "CUSTOM BULLET TRACERS", TextColor = C.PINK, TextSize = 10, Size = UDim2.new(1, 0, 0, 18) })
+        s3Header.LayoutOrder = 18
+
+        local tracerCycler = UI.cycler(ctrlScroll, {
+            Title = "TRACER EFFECT",
+            TitleWidth = 84,
+            Choices = { "None", "Laser Beam", "Plasma Bolt", "Lightning Arc", "Rainbow Streak", "Golden Bullet", "Void Ray", "Hellfire Tracer" },
+            Current = State.Workshop.TracerEffect or "None",
+            TextColor = Color3.fromRGB(0, 255, 230),
+            OnChanged = function(trName) State.Workshop.TracerEffect = trName end
+        })
+        tracerCycler.Frame.LayoutOrder = 19
+        WorkshopUI.TracerCycler = tracerCycler
+
+        local tracerColorCycler = UI.cycler(ctrlScroll, {
+            Title = "TRACER COLOR",
+            TitleWidth = 84,
+            Choices = { "Neon Cyan", "Laser Red", "Plasma Magenta", "Golden Flash", "Toxic Lime", "Electric Blue", "Rainbow Spectrum", "Hyper White" },
+            Current = "Neon Cyan",
+            TextColor = Color3.fromRGB(0, 255, 230),
+            OnChanged = function(cName)
+                local colMap = {
+                    ["Neon Cyan"] = Color3.fromRGB(0, 255, 230),
+                    ["Laser Red"] = Color3.fromRGB(255, 30, 40),
+                    ["Plasma Magenta"] = Color3.fromRGB(255, 0, 180),
+                    ["Golden Flash"] = Color3.fromRGB(255, 215, 0),
+                    ["Toxic Lime"] = Color3.fromRGB(80, 255, 20),
+                    ["Electric Blue"] = Color3.fromRGB(0, 130, 255),
+                    ["Rainbow Spectrum"] = Color3.fromRGB(255, 255, 255),
+                    ["Hyper White"] = Color3.fromRGB(255, 255, 255),
+                }
+                State.Workshop.TracerColorName = cName
+                State.Workshop.TracerColor = colMap[cName] or Color3.fromRGB(0, 255, 230)
+            end
+        })
+        tracerColorCycler.Frame.LayoutOrder = 20
+        WorkshopUI.TracerColorCycler = tracerColorCycler
+
+        -- Action buttons
+        local actBox = UI.frame(ctrlScroll, { Trans = 1, Size = UDim2.new(1, 0, 0, 26) }); actBox.LayoutOrder = 21
+        local copyAllBtn = UI.button(actBox, { Text = "COPY TO ALL", Color = C.CARD_ALT, BorderColor = C.BORDER_HI, TextColor = C.ACCENT, TextSize = 9, Size = UDim2.new(0.33, -4, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        local resetCurBtn = UI.button(actBox, { Text = "RESET GUN", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 9, Size = UDim2.new(0.33, -4, 1, 0), Pos = UDim2.new(0.33, 2, 0, 0) })
+        local resetAllBtn = UI.button(actBox, { Text = "RESET ALL", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 9, Size = UDim2.new(0.34, -4, 1, 0), Pos = UDim2.new(0.66, 4, 0, 0) })
+
+        track(copyAllBtn.MouseButton1Click:Connect(function()
+            local src = State.Workshop.WeaponConfigs[curWpn()]
+            if not src then notifyStatus("NOTHING TO COPY: EDIT THIS GUN FIRST", C.TEXT_DIM); return end
+            local n = 0
+            for _, wName in ipairs(WorkshopUI.WeaponList or {}) do
+                if wName ~= curWpn() then
+                    State.Workshop.WeaponConfigs[wName] = deepCopy(src)
+                    n += 1
+                end
+            end
+            WorkshopUI.populateWeapons()
+            Applier.applyAllLive(true)
+            notifyStatus(("COPIED %s STYLE TO %d WEAPONS"):format(string.upper(curWpn()), n), C.ACCENT)
+        end))
+
+        track(resetCurBtn.MouseButton1Click:Connect(function()
+            WorkshopEngine.resetWeaponConfig(curWpn())
+            State.Workshop.ActivePart = "All Parts"
+            WorkshopUI.updatePartChoices()
+            afterEdit()
+            notifyStatus("RESET " .. curWpn() .. " TO FACTORY STOCK", C.RED)
+        end))
+
+        track(resetAllBtn.MouseButton1Click:Connect(function()
+            State.Workshop.WeaponConfigs = {}
+            State.Workshop.AuraStyle = "None"
+            State.Workshop.TracerEffect = "None"
+            State.Workshop.ActivePart = "All Parts"
+            WorkshopUI.updatePartChoices()
+            afterEdit()
+            notifyStatus("ALL WORKSHOP SKINS & EFFECTS RESET TO DEFAULT", C.RED)
+        end))
+
+        -- 3D Viewport Controls (Mouse Drag Orbit & Auto Spin)
+        track(vpFrame.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                WorkshopUI.OrbitDragging = true
+                WorkshopUI.OrbitLastPos = inp.Position
+                local c; c = track(inp.Changed:Connect(function()
+                    if inp.UserInputState == Enum.UserInputState.End then
+                        WorkshopUI.OrbitDragging = false
+                        if c then c:Disconnect() end
+                    end
+                end))
+            end
+        end))
+
+        track(UserInputService.InputChanged:Connect(function(inp)
+            if WorkshopUI.OrbitDragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                local delta = inp.Position - (WorkshopUI.OrbitLastPos or inp.Position)
+                WorkshopUI.OrbitLastPos = inp.Position
+                WorkshopUI.OrbitYaw = WorkshopUI.OrbitYaw - delta.X * 0.012
+                WorkshopUI.OrbitPitch = math.clamp(WorkshopUI.OrbitPitch + delta.Y * 0.012, -1.2, 1.2)
+            elseif inp.UserInputType == Enum.UserInputType.MouseWheel and win.Visible and UnbrandedUI.ActiveTab == "WORKSHOP" then
+                WorkshopUI.OrbitDist = math.clamp(WorkshopUI.OrbitDist - inp.Position.Z * 0.35, 1.5, 8.0)
+            end
+        end))
+
+        track(RunService.RenderStepped:Connect(function(dt)
+            if not win.Visible or UnbrandedUI.ActiveTab ~= "WORKSHOP" then return end
+            if not WorkshopUI.OrbitDragging then
+                WorkshopUI.OrbitYaw = WorkshopUI.OrbitYaw + dt * 0.5
+            end
+            local cp = WorkshopUI.OrbitCenter
+            local cf = CFrame.new(cp) * CFrame.Angles(0, WorkshopUI.OrbitYaw, 0) * CFrame.Angles(WorkshopUI.OrbitPitch, 0, 0) * CFrame.new(0, 0, WorkshopUI.OrbitDist)
+            cam.CFrame = CFrame.lookAt(cf.Position, cp)
+
+            -- animate Color FX in the preview (~20 Hz)
+            WorkshopUI.FxAcc = (WorkshopUI.FxAcc or 0) + dt
+            if WorkshopUI.FxAcc >= 0.05 then
+                WorkshopUI.FxAcc = 0
+                if WorkshopUI.PreviewStyled and WorkshopEngine.hasAnyFx() then
+                    WorkshopEngine.tickFx(world, State.Workshop.ActiveWeapon or "AK-47", tick())
+                end
+            end
+        end))
+
+        -- Update Part Choices when Weapon Changes
+        function WorkshopUI.updatePartChoices()
+            local curWpn = State.Workshop.ActiveWeapon or "AK-47"
+            local partsList = WorkshopEngine.getWeaponParts(curWpn)
+            local found = false
+            for _, p in ipairs(partsList) do
+                if p == State.Workshop.ActivePart then found = true; break end
+            end
+            if not found then
+                State.Workshop.ActivePart = "All Parts"
+            end
+            partCycler.SetChoices(partsList, State.Workshop.ActivePart)
+            partSubLbl.Text = ("PART: %s | ROTATE: DRAG PREVIEW"):format(string.upper(State.Workshop.ActivePart or "ALL PARTS"))
+        end
+
+        -- Refresh Controls for Current Selection
+        function WorkshopUI.refreshControls()
+            local curWpn = State.Workshop.ActiveWeapon or "AK-47"
+            local curPart = State.Workshop.ActivePart or "All Parts"
+            local wCfg = WorkshopEngine.getWeaponConfig(curWpn)
+            if wCfg then
+                local tb = WorkshopUI.ToggleBtn
+                if wCfg.Enabled then
+                    tb.Text = "CUSTOM SKIN: [ENABLED FOR " .. string.upper(curWpn) .. "]  (click to disable)"
+                    tb.BackgroundColor3 = Color3.fromRGB(60, 15, 65)
+                    tb.TextColor3 = C.PINK
+                    tb.BorderColor3 = C.PINK
+                elseif wCfg.Dirty then
+                    tb.Text = "PREVIEW ONLY - CLICK TO APPLY IN-GAME (" .. string.upper(curWpn) .. ")"
+                    tb.BackgroundColor3 = Color3.fromRGB(50, 40, 12)
+                    tb.TextColor3 = C.GOLD
+                    tb.BorderColor3 = C.GOLD
+                else
+                    tb.Text = "ENABLE FOR " .. string.upper(curWpn)
+                    tb.BackgroundColor3 = C.CARD_ALT
+                    tb.TextColor3 = C.TEXT_DIM
+                    tb.BorderColor3 = C.BORDER_HI
+                end
+                local pCfg = WorkshopEngine.getPartConfig(curWpn, curPart)
+                if pCfg then
+                    WorkshopUI.MatCycler.Set(pCfg.Material or "Original")
+                    WorkshopUI.TexCycler.Set(pCfg.Texture or "None")
+                    WorkshopUI.FxCycler.Set(pCfg.ColorFx or "None")
+                    WorkshopUI.ReflStepper.Set(pCfg.Reflectance or 0)
+                    WorkshopUI.TransStepper.Set(pCfg.Transparency or 0)
+                    WorkshopUI.CustomTexInput.Text = pCfg.CustomAssetId or ""
+                    local pc = pCfg.Color
+                    WorkshopUI.HexInput.Text = pc and string.format("#%02X%02X%02X", math.floor(pc.R * 255 + 0.5), math.floor(pc.G * 255 + 0.5), math.floor(pc.B * 255 + 0.5)) or ""
+                end
+            end
+            WorkshopUI.AuraCycler.Set(State.Workshop.AuraStyle or "None")
+            WorkshopUI.AuraIntensity.Set(State.Workshop.AuraIntensity or 1.0)
+            WorkshopUI.TracerCycler.Set(State.Workshop.TracerEffect or "None")
+        end
+
+        -- Refresh 3D Weapon Preview
+        function WorkshopUI.refreshPreview()
+            for _, ch in ipairs(world:GetChildren()) do ch:Destroy() end
+
+            local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local rep = ReplicatedStorage
+            local wpns = rep:FindFirstChild("Assets") and rep.Assets:FindFirstChild("Weapons")
+            local curWpn = State.Workshop.ActiveWeapon or "AK-47"
+            local wObj = wpns and wpns:FindFirstChild(curWpn)
+            local camWpn = wObj and wObj:FindFirstChild("Camera") and wObj.Camera:FindFirstChild("Weapon")
+            if not camWpn then
+                local liveCam = workspace.CurrentCamera
+                local cur = liveCam and (liveCam:FindFirstChild(curWpn) or (liveCam:FindFirstChild("ViewmodelStash") and liveCam.ViewmodelStash:FindFirstChild(curWpn)))
+                camWpn = cur and cur:FindFirstChild("Weapon")
+            end
+            if not camWpn then return end
+
+            local clone = camWpn:Clone()
+            local vl = clone:FindFirstChild("ViewmodelLight", true)
+            if vl then pcall(function() vl:Destroy() end) end
+
+            -- Show the plain game model until the user actually edits / enables this weapon
+            local styled = WorkshopEngine.isStyled(curWpn)
+            for _, d in ipairs(clone:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    if WorkshopEngine.isIgnoredPart(d) then
+                        pcall(function() d:Destroy() end)
+                    else
+                        if styled then
+                            local pCfg = WorkshopEngine.getPartConfig(curWpn, d.Name)
+                            WorkshopEngine.applyPartStyle(d, pCfg)
+                        end
+                        d.Anchored = true
+                        d.CanCollide = false
+                    end
+                end
+            end
+            WorkshopUI.PreviewStyled = styled
+
+            local pLight = Instance.new("PointLight")
+            pLight.Name = "PreviewLight"
+            pLight.Brightness = 2.0
+            pLight.Range = 25
+            if State.Workshop.AuraStyle and State.Workshop.AuraStyle ~= "None" then
+                pLight.Color = State.Workshop.AuraColor or Color3.fromRGB(0, 230, 118)
+            else
+                pLight.Color = Color3.fromRGB(240, 240, 255)
+            end
+            pLight.Parent = clone.PrimaryPart or clone:FindFirstChildWhichIsA("BasePart") or clone
+
+            clone.Parent = world
+            local ok, cf, sz = pcall(function() return clone:GetBoundingBox() end)
+            if ok and cf and sz then
+                pcall(function() clone:PivotTo(clone:GetPivot() - cf.Position) end)
+                WorkshopUI.OrbitCenter = Vector3.zero
+                local maxDim = math.max(sz.X, sz.Y, sz.Z, 1.0)
+                WorkshopUI.OrbitDist = math.clamp(maxDim * 1.5, 2.5, 6.5)
+            end
+        end
+
+        -- Populate Weapon List (All Game Weapons & Knives with [ON] status indicator)
+        function WorkshopUI.populateWeapons()
+            for _, ch in ipairs(wpnScroll:GetChildren()) do
+                pcall(function()
+                    if ch:IsA("GuiButton") then ch:Destroy() end
+                end)
+            end
+            
+            local ReplicatedStorage = game:GetService("ReplicatedStorage")
+            local rep = ReplicatedStorage
+            local wpnsFolder = rep:FindFirstChild("Assets") and rep.Assets:FindFirstChild("Weapons")
+            local list = {}
+            if wpnsFolder then
+                pcall(function()
+                    for _, w in ipairs(wpnsFolder:GetChildren()) do
+                        local cam = w:FindFirstChild("Camera")
+                        if cam and cam:FindFirstChild("Weapon") then
+                            table.insert(list, w.Name)
+                        end
+                    end
+                end)
+            end
+            if #list == 0 then
+                list = {
+                    "AK-47", "M4A4", "M4A1-S", "AWP", "SSG 08", "AUG", "SG 553", "FAMAS", "Galil AR",
+                    "Glock-18", "USP-S", "Desert Eagle", "P250", "Five-SeveN", "Tec-9", "Dual Berettas", "R8 Revolver",
+                    "MAC-10", "MP9", "P90", "MP7", "UMP-45", "PP-Bizon", "Negev", "M249", "Nova", "XM1014", "MAG-7", "Sawed-Off",
+                    "Karambit", "Butterfly Knife", "M9 Bayonet", "LightSaber", "Skeleton Knife", "Classic Knife", "Survival Knife", "Bowie Knife", "Flip Knife", "Stiletto Knife", "Gut Knife"
+                }
+            else
+                table.sort(list)
+            end
+
+            WorkshopUI.WeaponList = list
+            for _, wName in ipairs(list) do
+                local isCur = (State.Workshop.ActiveWeapon == wName)
+                local wCfg = State.Workshop.WeaponConfigs[wName]
+                local isEnabled = wCfg and wCfg.Enabled
+                local tag = isEnabled and " [ON]" or ((wCfg and wCfg.Dirty) and " *" or "")
+
+                local b = UI.button(wpnScroll, {
+                    Text = wName .. tag,
+                    Color = isCur and Color3.fromRGB(60, 15, 65) or (isEnabled and Color3.fromRGB(25, 45, 30) or C.CARD),
+                    BorderColor = isCur and C.PINK or (isEnabled and C.ACCENT or C.BORDER),
+                    TextColor = isCur and C.PINK or (isEnabled and C.ACCENT or C.TEXT),
+                    TextSize = 10,
+                    Size = UDim2.new(1, -4, 0, 24)
+                })
+                track(b.MouseButton1Click:Connect(function()
+                    State.Workshop.ActiveWeapon = wName
+                    wpnTitleLbl.Text = wName .. " // WORKSHOP STUDIO"
+                    WorkshopUI.populateWeapons()
+                    WorkshopUI.updatePartChoices()
+                    WorkshopUI.refreshControls()
+                    WorkshopUI.refreshPreview()
+                    Applier.applyAllLive(true)
+                end))
+            end
+        end
+    end
+
+--///configs ui
+    local ConfigUI = {}
+
+    do
+        ConfigUI.Gui = UnbrandedGui
+        ConfigUI.Win = win
+        ConfigUI.StatusLabel = UnbrandedUI.StatusLabel
+
+        local pCol = UI.frame(TabConfigs, { Color = C.SIDE, Size = UDim2.new(0, 260, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        UI.frame(pCol, { Color = C.BORDER, Size = UDim2.new(0, 1, 1, 0), Pos = UDim2.new(1, -1, 0, 0) })
+        UI.label(pCol, { Text = "SAVED PROFILES", TextColor = C.TEXT_DIM, TextSize = 10, Size = UDim2.new(1, -12, 0, 24), Pos = UDim2.fromOffset(8, 4) })
+        local pScroll = Instance.new("ScrollingFrame"); pScroll.BackgroundTransparency = 1; pScroll.BorderSizePixel = 0; pScroll.ScrollBarThickness = 3
+        pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; pScroll.CanvasSize = UDim2.new(0, 0, 0, 0); pScroll.Size = UDim2.new(1, -10, 1, -32); pScroll.Position = UDim2.fromOffset(5, 28); pScroll.Parent = pCol
+        local pl = Instance.new("UIListLayout"); pl.Padding = UDim.new(0, 4); pl.Parent = pScroll
+        ConfigUI.ProfileScroll = pScroll
+
+        local dCol = UI.frame(TabConfigs, { Color = C.BG, Size = UDim2.new(1, -260, 1, 0), Pos = UDim2.fromOffset(260, 0) })
+        local sumCard = UI.frame(dCol, { Color = C.CARD, Size = UDim2.new(1, -16, 0, 140), Pos = UDim2.fromOffset(8, 8) })
+        UI.addStroke(sumCard, C.BORDER_HI, 1); UI.addCorner(sumCard, 2)
+        local sumLbl = UI.label(sumCard, { Text = "PROFILE: [Default]\n\n• Status: READY TO LOAD\n• Stored on disk: unbranded_BloxStrike_Configs.json", TextColor = C.TEXT, TextSize = 10, Size = UDim2.new(1, -16, 1, -16), Pos = UDim2.fromOffset(8, 8), Wrapped = true, YAlign = Enum.TextYAlignment.Top })
+        ConfigUI.SummaryLabel = sumLbl
+
+        local actCard = UI.frame(dCol, { Color = C.SIDE, Size = UDim2.new(1, -16, 0, 150), Pos = UDim2.fromOffset(8, 156) })
+        UI.addStroke(actCard, C.BORDER, 1); UI.addCorner(actCard, 2)
+
+        local pNameBox = Instance.new("TextBox"); pNameBox.BackgroundColor3 = C.INPUT; pNameBox.BorderSizePixel = 0; pNameBox.Font = C.FONT
+        pNameBox.PlaceholderText = "Profile Name (e.g. Competitive Emerald)..."; pNameBox.PlaceholderColor3 = C.TEXT_DIM; pNameBox.Text = ""
+        pNameBox.TextColor3 = C.TEXT; pNameBox.TextSize = 11; pNameBox.ClearTextOnFocus = false; pNameBox.Size = UDim2.new(1, -16, 0, 26); pNameBox.Position = UDim2.fromOffset(8, 8); pNameBox.Parent = actCard
+        UI.addStroke(pNameBox, C.BORDER_HI, 1); UI.addCorner(pNameBox, 2)
+        local pnp = Instance.new("UIPadding"); pnp.PaddingLeft = UDim.new(0, 6); pnp.Parent = pNameBox
+        ConfigUI.NameInput = pNameBox
+
+        local bRow = UI.frame(actCard, { Trans = 1, Size = UDim2.new(1, -16, 0, 28), Pos = UDim2.fromOffset(8, 40) })
+        local saveBtn = UI.button(bRow, { Text = "SAVE PROFILE", Color = C.ACCENT_DIM, BorderColor = C.ACCENT, TextColor = C.ACCENT, TextSize = 10, Size = UDim2.new(0.33, -4, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        local loadBtn = UI.button(bRow, { Text = "LOAD PROFILE", Color = C.CARD_ALT, BorderColor = C.GOLD, TextColor = C.GOLD, TextSize = 10, Size = UDim2.new(0.33, -4, 1, 0), Pos = UDim2.new(0.33, 2, 0, 0) })
+        local delBtn = UI.button(bRow, { Text = "DELETE", Color = C.CARD_ALT, BorderColor = C.RED, TextColor = C.RED, TextSize = 10, Size = UDim2.new(0.34, -4, 1, 0), Pos = UDim2.new(0.66, 4, 0, 0) })
+
+        local expRow = UI.frame(actCard, { Trans = 1, Size = UDim2.new(1, -16, 0, 28), Pos = UDim2.fromOffset(8, 74) })
+        local copyBtn = UI.button(expRow, { Text = "EXPORT JSON (COPY CLIPBOARD)", Color = Color3.fromRGB(30, 20, 50), BorderColor = Color3.fromRGB(180, 140, 255), TextColor = Color3.fromRGB(180, 140, 255), TextSize = 10, Size = UDim2.new(0.5, -4, 1, 0), Pos = UDim2.fromOffset(0, 0) })
+        -- (this button used to have height 0, so it was invisible and could never be clicked)
+        local impBtn = UI.button(expRow, { Text = "IMPORT JSON (FROM BOX BELOW)", Color = Color3.fromRGB(30, 20, 50), BorderColor = Color3.fromRGB(180, 140, 255), TextColor = Color3.fromRGB(180, 140, 255), TextSize = 10, Size = UDim2.new(0.5, -4, 1, 0), Pos = UDim2.new(0.5, 4, 0, 0) })
+
+        local pasteBox = Instance.new("TextBox")
+        pasteBox.BackgroundColor3 = C.INPUT; pasteBox.BorderSizePixel = 0; pasteBox.Font = Enum.Font.Code
+        pasteBox.PlaceholderText = "Paste an exported profile JSON here, then press IMPORT JSON.\nEXPORT also fills this box so you can copy it by hand."
+        pasteBox.PlaceholderColor3 = C.TEXT_DIM; pasteBox.Text = ""; pasteBox.TextColor3 = C.TEXT; pasteBox.TextSize = 10
+        pasteBox.MultiLine = true; pasteBox.TextWrapped = true; pasteBox.ClearTextOnFocus = false
+        pasteBox.TextXAlignment = Enum.TextXAlignment.Left; pasteBox.TextYAlignment = Enum.TextYAlignment.Top
+        pasteBox.Size = UDim2.new(1, -16, 1, -322); pasteBox.Position = UDim2.fromOffset(8, 314); pasteBox.Parent = dCol
+        UI.addStroke(pasteBox, C.BORDER_HI, 1); UI.addCorner(pasteBox, 2)
+        local pbp = Instance.new("UIPadding"); pbp.PaddingLeft = UDim.new(0, 6); pbp.PaddingTop = UDim.new(0, 4); pbp.Parent = pasteBox
+        ConfigUI.PasteBox = pasteBox
+
+        function ConfigUI.refreshSummary(extra)
+            local nSkins = 0
+            for _ in pairs(State.Overrides.Weapons) do nSkins += 1 end
+            if State.Overrides.Knife then nSkins += 1 end
+            if State.Overrides.Glove then nSkins += 1 end
+            if State.Overrides.Badge then nSkins += 1 end
+            local nWs = 0
+            for _, wc in pairs(State.Workshop.WeaponConfigs) do if type(wc) == "table" and wc.Enabled then nWs += 1 end end
+            local nProf = 0
+            for _ in pairs(State.ConfigManager.Profiles) do nProf += 1 end
+            sumLbl.Text = ("PROFILE: [%s]\n\n• Active skins right now: %d\n• Workshop weapons enabled: %d\n• Saved profiles: %d\n• Stored on disk: %s%s"):format(
+                State.ConfigManager.ActiveProfile, nSkins, nWs, nProf, State.ConfigManager.DiskFile, extra and ("\n• " .. extra) or "")
+        end
+
+        function ConfigUI.rebuildProfileList()
+            for _, ch in ipairs(pScroll:GetChildren()) do if ch:IsA("GuiButton") then ch:Destroy() end end
+            local profs = {}
+            for name, _ in pairs(State.ConfigManager.Profiles) do table.insert(profs, name) end
+            table.sort(profs)
+            for _, pName in ipairs(profs) do
+                local isCur = (State.ConfigManager.ActiveProfile == pName)
+                local b = UI.button(pScroll, { Text = pName, Color = isCur and C.ACCENT_DIM or C.CARD, BorderColor = isCur and C.ACCENT or C.BORDER, TextColor = isCur and C.ACCENT or C.TEXT, TextSize = 10, Size = UDim2.new(1, -4, 0, 24) })
+                track(b.MouseButton1Click:Connect(function()
+                    State.ConfigManager.ActiveProfile = pName
+                    ConfigUI.NameInput.Text = pName
+                    ConfigUI.rebuildProfileList()
+                    sumLbl.Text = ("PROFILE: [%s]\n\n• Status: READY TO LOAD\n• Click 'LOAD PROFILE' to apply."):format(pName)
+                end))
+            end
+        end
+
+        track(saveBtn.MouseButton1Click:Connect(function()
+            local pName = pNameBox.Text:match("^%s*(.-)%s*$")
+            if pName == "" then pName = "Profile_" .. os.date("%H%M%S") end
+            local okEnc, snapshot = pcall(ConfigEngine.serializeCurrentState)
+            if not okEnc then
+                warn("[unbranded] could not snapshot state:", snapshot)
+                notifyStatus("SAVE FAILED: " .. tostring(snapshot), C.RED)
+                return
+            end
+            State.ConfigManager.ActiveProfile = pName
+            State.ConfigManager.Profiles[pName] = snapshot
+            ConfigUI.NameInput.Text = pName
+            local okDisk, errDisk = ConfigEngine.saveToDisk()
+            ConfigUI.rebuildProfileList()
+            if okDisk then
+                notifyStatus("SAVED PROFILE: " .. pName, C.ACCENT)
+                ConfigUI.refreshSummary("Last action: saved '" .. pName .. "' to disk")
+            else
+                -- the profile still exists in memory + can be exported by hand, so say exactly what failed
+                notifyStatus("SAVED IN MEMORY ONLY: " .. tostring(errDisk), C.GOLD)
+                ConfigUI.refreshSummary("DISK WRITE FAILED: " .. tostring(errDisk))
+            end
+        end))
+
+        track(loadBtn.MouseButton1Click:Connect(function()
+            local cur = State.ConfigManager.ActiveProfile
+            local pData = State.ConfigManager.Profiles[cur]
+            if not pData then notifyStatus("NO PROFILE SELECTED", C.TEXT_DIM); return end
+            local ok, err = ConfigEngine.importState(pData)   -- also refreshes skins grid + workshop via OnImported
+            if ok then
+                ConfigEngine.saveToDisk()                      -- remember it as the active profile for next launch
+                notifyStatus("LOADED PROFILE: " .. cur, C.GOLD)
+                ConfigUI.refreshSummary("Last action: loaded '" .. cur .. "'")
+            else
+                notifyStatus("LOAD FAILED: " .. tostring(err), C.RED)
+            end
+        end))
+
+        track(delBtn.MouseButton1Click:Connect(function()
+            local cur = State.ConfigManager.ActiveProfile
+            if cur and State.ConfigManager.Profiles[cur] then
+                State.ConfigManager.Profiles[cur] = nil
+                ConfigEngine.saveToDisk()
+                ConfigUI.rebuildProfileList()
+                ConfigUI.refreshSummary("Last action: deleted '" .. cur .. "'")
+                notifyStatus("DELETED PROFILE: " .. cur, C.RED)
+            end
+        end))
+
+        track(copyBtn.MouseButton1Click:Connect(function()
+            local okEnc, json = pcall(function() return HttpService:JSONEncode(ConfigEngine.serializeCurrentState()) end)
+            if not okEnc then notifyStatus("EXPORT FAILED: " .. tostring(json), C.RED); return end
+            ConfigUI.PasteBox.Text = json   -- always visible so it can be copied by hand
+            if type(setclipboard) == "function" and pcall(setclipboard, json) then
+                notifyStatus("EXPORTED: COPIED TO CLIPBOARD (AND SHOWN BELOW)", C.PINK)
+            else
+                notifyStatus("EXPORTED: COPY THE TEXT FROM THE BOX BELOW", C.PINK)
+            end
+        end))
+
+        track(impBtn.MouseButton1Click:Connect(function()
+            -- Delta has no getclipboard, so the paste box is the primary source; clipboard is only a fallback
+            local raw = ConfigUI.PasteBox.Text or ""
+            if raw:match("^%s*$") and type(getclipboard) == "function" then
+                local okC, clip = pcall(getclipboard)
+                if okC and type(clip) == "string" then raw = clip end
+            end
+            if raw:match("^%s*$") then notifyStatus("PASTE A PROFILE JSON INTO THE BOX FIRST", C.TEXT_DIM); return end
+            local ok, parsed = pcall(function() return HttpService:JSONDecode(raw) end)
+            if not (ok and type(parsed) == "table") then notifyStatus("IMPORT FAILED: NOT VALID JSON", C.RED); return end
+            local okImp, err = ConfigEngine.importState(parsed)
+            if okImp then
+                notifyStatus("IMPORTED PROFILE JSON!", C.PINK)
+                ConfigUI.refreshSummary("Last action: imported JSON (press SAVE PROFILE to keep it)")
+            else
+                notifyStatus("IMPORT FAILED: " .. tostring(err), C.RED)
+            end
+        end))
+
+        ConfigUI.refreshSummary()
+    end
+
+--///runtime & events
+    track(UserInputService.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.Insert then
+            win.Visible = not win.Visible
+        end
+    end))
+
+    do
+        local function runSafe(name, fn, ...)
+            local ok, err = pcall(fn, ...)
+            if not ok then warn("[unbranded init error: " .. name .. "]", err) end
+        end
+
+        runSafe("SkinUI.rebuildWeaponStrip", SkinUI.rebuildWeaponStrip)
+        runSafe("SkinUI.rebuildGrid", SkinUI.rebuildGrid)
+        if Data.SkinsByWeapon["AK-47"] and Data.SkinsByWeapon["AK-47"][1] then
+            runSafe("SkinUI.selectEntry", SkinUI.selectEntry, Data.SkinsByWeapon["AK-47"][1])
+        elseif Data.AllSkinsFlat[1] then
+            runSafe("SkinUI.selectEntry", SkinUI.selectEntry, Data.AllSkinsFlat[1])
+        end
+        if Data.RawCases[1] then
+            State.SelectedCase = Data.RawCases[1]
+        end
+        runSafe("CaseUI.rebuildCatalog", CaseUI.rebuildCatalog)
+        runSafe("CaseUI.refreshSelected", CaseUI.refreshSelected)
+
+        -- After ANY profile import (startup autoload, LOAD button, JSON import) refresh every tab so nothing looks stale
+        ConfigEngine.OnImported = function()
+            SkinUI.refreshActive()
+            if State.SelectedEntry then SkinUI.selectEntry(State.SelectedEntry) end
+            WorkshopUI.TitleLbl.Text = (State.Workshop.ActiveWeapon or "AK-47") .. " // WORKSHOP STUDIO"
+            WorkshopUI.updatePartChoices()
+            WorkshopUI.populateWeapons()
+            WorkshopUI.refreshControls()
+            WorkshopUI.refreshPreview()
+            ConfigUI.rebuildProfileList()
+            ConfigUI.refreshSummary()
+        end
+        runSafe("ConfigEngine.loadFromDisk", ConfigEngine.loadFromDisk)
+
+        runSafe("WorkshopUI.populateWeapons", WorkshopUI.populateWeapons)
+        runSafe("WorkshopUI.updatePartChoices", WorkshopUI.updatePartChoices)
+        runSafe("WorkshopUI.refreshControls", WorkshopUI.refreshControls)
+        runSafe("WorkshopUI.refreshPreview", WorkshopUI.refreshPreview)
+        runSafe("ConfigUI.rebuildProfileList", ConfigUI.rebuildProfileList)
+
+        runSafe("Applier.applyAllLive", Applier.applyAllLive, true)
+        notifyStatus("READY // RIGHT-SHIFT OR TAP [UNBRANDED] TO TOGGLE", C.ACCENT)
+        print("[unbranded] Modernized Skin Changer & Case Studio initialized successfully.")
+    end
+
+    _G.__Unbranded = {
+        State = State,
+        SkinCount = #Data.AllSkinsFlat,
+        CaseCount = #Data.RawCases,
+        SelectEntry = SkinUI.selectEntry,
+        ApplySkin = Applier.applySkinConfig,
+        AddCases = CaseUI.addCases,
+        ToggleUI = function(v) win.Visible = (v == nil) and not win.Visible or v end,
+        SwitchTab = UnbrandedUI.switchTab,
+        GetPreviewWorld = function() return SkinUI.World end,
+        SkinUI = SkinUI,
+        CaseUI = CaseUI,
+        WorkshopUI = WorkshopUI,
+        ConfigUI = ConfigUI,
+        WorkshopEngine = WorkshopEngine,
+        ConfigEngine = ConfigEngine,
+        Applier = Applier,
+        Data = Data,
+    }
+    _G.__BloxStrikeSkinChanger = _G.__Unbranded
+
+    _G.__UnbrandedCleanup = function()
+        Env.IsDestroyed = true
+        pcall(function() RunService:UnbindFromRenderStep("BloxStrikeHideNativeWeapon") end)
+        for _, c in ipairs(Env.Connections) do pcall(function() c:Disconnect() end) end
+        table.clear(Env.Connections)
+        SkinUI.clearPreview()
+        pcall(function() UnbrandedGui:Destroy() end)
+        _G.__Unbranded = nil
+        _G.__BloxStrikeSkinChanger = nil
+    end
+    _G.__BloxStrikeSkinChangerCleanup = _G.__UnbrandedCleanup
+end, debug.traceback)
+
+if not okMain then
+    warn("[unbranded ERROR]", errMain)
+end
