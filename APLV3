@@ -1,0 +1,1535 @@
+--[[
+	HONYMOON HUB v3 — Anime Pixel Legends
+	UI: HONYMOON HUB Blue Style + SPECTRA Logic
+	RightControl = ซ่อน/แสดง
+
+	แท็บ:
+	1. Main      — Dashboard + Quick Actions
+	2. Farm      — คำนวณทีม, ใส่เกียร์, Farm Loop
+	3. Gamepass  — Gamepass Simulator 7 ตัว
+	4. Player    — โปรไฟล์, Camera
+	5. Webhook   — Discord Webhook
+	6. Performance — FPS/Ping/Memory, Graphics
+	7. Settings  — พื้นหลัง, เอฟเฟค, UI Scale, Cleanup
+]]
+
+if type(_G.NantaHubCleanup) == "function" then pcall(_G.NantaHubCleanup) end
+
+-- ============================================================
+-- Services
+-- ============================================================
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+local Stats            = game:GetService("Stats")
+local Lighting         = game:GetService("Lighting")
+local ReplicatedStorage= game:GetService("ReplicatedStorage")
+
+local LP     = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local W, H   = 700, 460
+
+-- ============================================================
+-- Game Modules (optional — pcall ป้องกัน crash)
+-- ============================================================
+local function safeRequire(parent, name)
+	local ok, r = pcall(function()
+		local obj = parent:WaitForChild(name, 3)
+		return require(obj)
+	end)
+	return ok and r or nil
+end
+
+local Shared = ReplicatedStorage:WaitForChild("Shared", 5)
+local Client = ReplicatedStorage:WaitForChild("Client", 5)
+local Remotes= ReplicatedStorage:WaitForChild("Remotes", 5)
+
+local Meta        = Shared and safeRequire(Shared, "Meta")
+local Defs        = Shared and safeRequire(Shared, "Defs")
+local Pets        = Shared and safeRequire(Shared, "Pets")
+local Equip       = Shared and safeRequire(Shared, "Equip")
+local Net         = Shared and safeRequire(Shared, "Net")
+local PlayerData  = Client and safeRequire(Client, "PlayerData")
+local BattleClock = Client and safeRequire(Client, "BattleClock")
+local UIModule    = Client and safeRequire(Client, "UI")
+local CrestsUI    = Client and safeRequire(Client, "CrestsUI")
+
+local GearRemote  = Remotes and Remotes:FindFirstChild("Gear")
+local PetRemote   = Remotes and Remotes:FindFirstChild("Pet")
+
+-- ============================================================
+-- Color Palette (NantaHub Blue Style)
+-- ============================================================
+local C = {
+	Bg1       = Color3.fromRGB(6,   8,  18),
+	Bg2       = Color3.fromRGB(3,   4,  12),
+	Panel     = Color3.fromRGB(9,  11,  22),
+	Card      = Color3.fromRGB(12,  14,  28),
+	CardHover = Color3.fromRGB(18,  21,  42),
+	Stroke    = Color3.fromRGB(28,  55, 115),
+	StrokeHi  = Color3.fromRGB(55, 135, 255),
+	Text      = Color3.fromRGB(235, 242, 255),
+	Sub       = Color3.fromRGB(135, 168, 212),
+	Dim       = Color3.fromRGB( 90, 120, 170),
+	Accent    = Color3.fromRGB( 70, 185, 255),
+	Accent2   = Color3.fromRGB( 35,  95, 225),
+	AccentGlow= Color3.fromRGB( 40, 160, 255),
+	Select    = Color3.fromRGB(18,  46, 108),
+	TrackOff  = Color3.fromRGB(28,  38,  75),
+	TrackOn   = Color3.fromRGB(35, 115, 215),
+	RingTrack = Color3.fromRGB(18,  27,  58),
+	Danger    = Color3.fromRGB(255,  70,  95),
+	Rain      = Color3.fromRGB(160, 200, 255),
+	SideBar   = Color3.fromRGB(7,   9,  20),
+	Green     = Color3.fromRGB(55, 215, 115),
+	Gold      = Color3.fromRGB(255, 210, 60),
+	Orange    = Color3.fromRGB(255, 155, 45),
+}
+
+-- ============================================================
+-- State
+-- ============================================================
+local fxEnabled    = true
+local starsEnabled = true
+local shootEnabled = true
+local rainEnabled  = true
+
+local farmBestTeam    = {}
+local farmBestGears   = {}
+local farmBestPetData = nil
+local farmRunning     = false
+local farmLoopThread  = nil
+local running         = true
+
+local PASSES = {
+	{key="speed",        name="3x Speed",             robux=149, desc="เพิ่มความเร็ว Battle 3x"},
+	{key="bag",          name="Bigger Bag",            robux=149, desc="Gear Bag 100→350"},
+	{key="petbag",       name="More Pet Storage",      robux=149, desc="Pet Storage 100→200"},
+	{key="drops",        name="2x Drops",              robux=399, desc="Drop Rate x2"},
+	{key="autoskip",     name="Skip Summon Anim",      robux=99,  desc="ข้าม Summon animation"},
+	{key="instantcrest", name="Instant Crest Roll",    robux=99,  desc="Roll Crest ทีละเยอะ"},
+	{key="vip",          name="VIP",                   robux=199, desc="+25% Gems + Daily 1K"},
+}
+
+local conns = {}
+local function bind(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(conns, c)
+	return c
+end
+
+-- ============================================================
+-- Helpers
+-- ============================================================
+local function new(class, props)
+	local o = Instance.new(class)
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+local function tween(o, t, p, style, dir)
+	local tw = TweenService:Create(o,
+		TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), p)
+	tw:Play()
+	return tw
+end
+
+local function corner(p, r)
+	return new("UICorner", {Parent=p, CornerRadius=r=="full" and UDim.new(1,0) or UDim.new(0,r)})
+end
+
+local function stroke(p, color, th, tr)
+	return new("UIStroke", {Parent=p, Color=color, Thickness=th or 1,
+		Transparency=tr or 0, ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+end
+
+local function ns(...)
+	local a, k = {...}, {}
+	for i = 1, #a, 2 do table.insert(k, NumberSequenceKeypoint.new(a[i], a[i+1])) end
+	return NumberSequence.new(k)
+end
+
+local function label(parent, txt, size, color, font, pos, sz, extra)
+	local l = new("TextLabel", {
+		Parent=parent, BackgroundTransparency=1, Text=txt,
+		TextSize=size, TextColor3=color, Font=font or Enum.Font.Gotham,
+		Position=pos, Size=sz, TextXAlignment=Enum.TextXAlignment.Left,
+		TextTruncate=Enum.TextTruncate.AtEnd,
+	})
+	if extra then for k, v in pairs(extra) do l[k] = v end end
+	return l
+end
+
+local function shape(parent, list, x, y, w, h, rot, r, color)
+	local f = new("Frame", {Parent=parent, AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(x/20,y/20), Size=UDim2.fromScale(w/20,h/20),
+		Rotation=rot or 0, BackgroundColor3=color, BorderSizePixel=0})
+	if r then corner(f,r) end
+	table.insert(list,f)
+	return f
+end
+
+local function box(parent, list, x, y, w, h, th, r, color, rot)
+	local f = new("Frame", {Parent=parent, AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(x/20,y/20), Size=UDim2.fromScale(w/20,h/20),
+		Rotation=rot or 0, BackgroundTransparency=1})
+	corner(f,r)
+	table.insert(list, stroke(f,color,th))
+	return f
+end
+
+local function ring(parent,list,x,y,d,th,color) return box(parent,list,x,y,d,d,th,"full",color) end
+
+local function line(parent,list,x1,y1,x2,y2,th,color)
+	local dx,dy=x2-x1,y2-y1
+	return shape(parent,list,(x1+x2)/2,(y1+y2)/2,math.sqrt(dx*dx+dy*dy)+th,th,math.deg(math.atan2(dy,dx)),"full",color)
+end
+
+local function arc(parent,list,cx,cy,d,th,color,y0,y1)
+	local clip=new("Frame",{Parent=parent,BackgroundTransparency=1,ClipsDescendants=true,
+		Position=UDim2.fromScale(-0.2,y0/20),Size=UDim2.fromScale(1.4,(y1-y0)/20)})
+	local f=new("Frame",{Parent=clip,BackgroundTransparency=1,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale((cx+4)/28,(cy-y0)/(y1-y0)),Size=UDim2.fromScale(d/28,d/(y1-y0))})
+	corner(f,"full") table.insert(list,stroke(f,color,th))
+end
+
+local function paint(list,color,t)
+	for _,o in ipairs(list) do
+		if o:IsA("UIStroke") then tween(o,t or 0.25,{Color=color})
+		else tween(o,t or 0.25,{BackgroundColor3=color}) end
+	end
+end
+
+-- ============================================================
+-- Icons
+-- ============================================================
+local Icons={}
+Icons.home    =function(p,l,c) line(p,l,2.5,9.5,10,3,1.9,c) line(p,l,10,3,17.5,9.5,1.9,c) box(p,l,10,13.2,10.5,8,1.5,2,c) line(p,l,10,14.5,10,16.5,1.9,c) end
+Icons.farm    =function(p,l,c) line(p,l,3,4,17,4,1.5,c) line(p,l,3,9,17,9,1.5,c) line(p,l,3,14,17,14,1.5,c) ring(p,l,5,4,5,1.5,c) ring(p,l,12.5,9,5,1.5,c) ring(p,l,7,14,5,1.5,c) end
+Icons.gamepass=function(p,l,c) ring(p,l,10,10,16,1.5,c) ring(p,l,10,10,7,1.5,c) line(p,l,2,10,18,10,1.2,c) end
+Icons.user    =function(p,l,c) ring(p,l,10,6,6,1.5,c) arc(p,l,10,19.5,13.5,1.5,c,10.5,18.5) end
+Icons.plane   =function(p,l,c) line(p,l,2.5,9,17.5,2.5,1.9,c) line(p,l,17.5,2.5,12,17.5,1.9,c) line(p,l,2.5,9,8,11.5,1.9,c) line(p,l,8,11.5,12,17.5,1.9,c) line(p,l,8,11.5,8,16,1.9,c) end
+Icons.gauge   =function(p,l,c) arc(p,l,10,11.5,15,1.5,c,1.5,13.5) line(p,l,10,11.5,13.5,7.5,1.9,c) shape(p,l,10,11.5,3.2,3.2,0,"full",c) end
+Icons.gear    =function(p,l,c) ring(p,l,10,10,11.5,1.5,c) ring(p,l,10,10,4.5,1.5,c) for i=0,7 do local a=math.rad(i*45) shape(p,l,10+math.cos(a)*7.4,10+math.sin(a)*7.4,3.2,3.2,i*45,1,c) end end
+Icons.minimize=function(p,l,c) line(p,l,3,10,17,10,2.2,c) end
+Icons.maximize=function(p,l,c) for _,s in ipairs({{3,3,1,1},{17,3,-1,1},{3,17,1,-1},{17,17,-1,-1}}) do line(p,l,s[1],s[2],s[1]+4.5*s[3],s[2],2,c) line(p,l,s[1],s[2],s[1],s[2]+4.5*s[4],2,c) end end
+Icons.close   =function(p,l,c) line(p,l,3.5,3.5,16.5,16.5,2.2,c) line(p,l,16.5,3.5,3.5,16.5,2.2,c) end
+Icons.chevron =function(p,l,c) line(p,l,7,4,13,10,2.4,c) line(p,l,13,10,7,16,2.4,c) end
+
+local function iconBox(parent,name,color,size)
+	local b=new("Frame",{Parent=parent,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1})
+	local list={} Icons[name](b,list,color) return b,list
+end
+
+local function pressable(btn,amount)
+	local s=new("UIScale",{Parent=btn})
+	btn.MouseButton1Down:Connect(function() tween(s,0.12,{Scale=amount or 0.95}) end)
+	btn.MouseButton1Up:Connect(function() tween(s,0.4,{Scale=1},Enum.EasingStyle.Back) end)
+	btn.MouseLeave:Connect(function() tween(s,0.3,{Scale=1}) end)
+	return s
+end
+
+local function ripple(btn)
+	local m=UserInputService:GetMouseLocation()
+	local a,s=btn.AbsolutePosition,btn.AbsoluteSize
+	local rx,ry=(m.X-a.X)/s.X,(m.Y-a.Y)/s.Y
+	if rx<0 or rx>1 or ry<0 or ry>1 then rx,ry=0.5,0.5 end
+	local r=new("Frame",{Parent=btn,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(rx,ry),
+		Size=UDim2.fromScale(0,0),SizeConstraint=Enum.SizeConstraint.RelativeXX,
+		BackgroundColor3=C.Accent,BackgroundTransparency=0.78,BorderSizePixel=0,ZIndex=0})
+	corner(r,"full")
+	tween(r,0.65,{Size=UDim2.fromScale(1.6,1.6),BackgroundTransparency=1},Enum.EasingStyle.Quad)
+	task.delay(0.65,function() r:Destroy() end)
+end
+
+local function isMove(input,start)
+	if start.UserInputType==Enum.UserInputType.Touch then return input==start end
+	return input.UserInputType==Enum.UserInputType.MouseMovement
+end
+local function isEnd(input,start)
+	if start.UserInputType==Enum.UserInputType.Touch then return input==start end
+	return input.UserInputType==Enum.UserInputType.MouseButton1
+end
+local function isPress(input)
+	return input.UserInputType==Enum.UserInputType.MouseButton1
+		or input.UserInputType==Enum.UserInputType.Touch
+end
+
+-- ============================================================
+-- GUI Root
+-- ============================================================
+local gui=new("ScreenGui",{Name="NantaHub",ResetOnSpawn=false,IgnoreGuiInset=true,
+	DisplayOrder=9999,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+local placed=pcall(function() gui.Parent=(gethui and gethui()) or game:GetService("CoreGui") end)
+if not placed or not gui.Parent then gui.Parent=LP:WaitForChild("PlayerGui") end
+
+local holder=new("Frame",{Parent=gui,AnchorPoint=Vector2.new(0.5,0.5),
+	Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(W,H),
+	BackgroundTransparency=1,ZIndex=100})
+local fit=new("UIScale",{Parent=holder})
+
+local wrap=new("Frame",{Parent=holder,AnchorPoint=Vector2.new(0.5,0.5),
+	Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(1,1),
+	BackgroundTransparency=1,Visible=false})
+local anim=new("UIScale",{Parent=wrap,Scale=0.9})
+
+local main=new("CanvasGroup",{Parent=wrap,Size=UDim2.fromScale(1,1),
+	BackgroundColor3=C.Bg2,BorderSizePixel=0,GroupTransparency=1})
+corner(main,18)
+
+-- ============================================================
+-- Layer Stack
+-- ============================================================
+local bgImage=new("ImageLabel",{Parent=main,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
+	Image="",ScaleType=Enum.ScaleType.Crop,ImageTransparency=0.3,ZIndex=1})
+corner(bgImage,18)
+
+local fxLayer=new("Frame",{Parent=main,Size=UDim2.fromScale(1,1),
+	BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ZIndex=3})
+corner(fxLayer,18)
+
+local bg=new("Frame",{Parent=main,Size=UDim2.fromScale(1,1),
+	BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=4,BackgroundTransparency=1})
+corner(bg,18)
+new("UIGradient",{Parent=bg,Color=ColorSequence.new(C.Bg1,C.Bg2),Rotation=55})
+
+-- Ambient blobs
+local function blob(x,y,sz,color,tr)
+	local f=new("Frame",{Parent=fxLayer,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(x,y),Size=UDim2.fromOffset(sz,sz),
+		BackgroundColor3=color,BackgroundTransparency=tr,BorderSizePixel=0,ZIndex=3})
+	corner(f,"full")
+end
+blob(0.14,0.22,210,Color3.fromRGB(18,55,175),0.88)
+blob(0.82,0.72,175,Color3.fromRGB(8,98,198),0.90)
+blob(0.52,0.08,135,Color3.fromRGB(38,118,255),0.92)
+
+-- ============================================================
+-- Stars
+-- ============================================================
+local starPool={}
+local RNG=Random.new()
+
+for i=1,90 do
+	local sz=RNG:NextInteger(1,3)
+	local s=new("Frame",{Parent=fxLayer,Size=UDim2.fromOffset(sz,sz),
+		Position=UDim2.fromScale(RNG:NextNumber(0,1),RNG:NextNumber(0,1)),
+		BackgroundColor3=Color3.fromRGB(190,225,255),
+		BackgroundTransparency=RNG:NextNumber(0.2,0.65),BorderSizePixel=0,ZIndex=4})
+	corner(s,"full")
+	if sz==3 then
+		local g=new("Frame",{Parent=s,AnchorPoint=Vector2.new(0.5,0.5),
+			Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(9,9),
+			BackgroundTransparency=1,ZIndex=4})
+		corner(g,"full")
+		stroke(g,Color3.fromRGB(120,200,255),1,0.62)
+	end
+	table.insert(starPool,{obj=s,speed=RNG:NextNumber(0.4,1.4),twinklePhase=RNG:NextNumber(0,math.pi*2)})
+end
+
+-- ============================================================
+-- Shooting Stars
+-- ============================================================
+local function fireShootingStar()
+	if not shootEnabled or not fxEnabled then return end
+	local startX=RNG:NextNumber(0.03,0.80)
+	local startY=RNG:NextNumber(0,0.30)
+	local length=RNG:NextInteger(70,160)
+	local angle=RNG:NextNumber(28,48)
+	local star=new("Frame",{Parent=fxLayer,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(startX,startY),Size=UDim2.fromOffset(length,2),
+		Rotation=angle,BackgroundColor3=Color3.new(1,1,1),
+		BackgroundTransparency=0,BorderSizePixel=0,ZIndex=5})
+	corner(star,"full")
+	new("UIGradient",{Parent=star,Color=ColorSequence.new(Color3.fromRGB(80,180,255),Color3.new(1,1,1)),
+		Transparency=ns(0,1,0.6,0,1,0),Rotation=0})
+	local glow=new("Frame",{Parent=star,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(length,10),
+		BackgroundColor3=Color3.fromRGB(40,140,255),BackgroundTransparency=0.65,BorderSizePixel=0,ZIndex=4})
+	corner(glow,"full")
+	local head=new("Frame",{Parent=star,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(1,0.5),Size=UDim2.fromOffset(5,5),
+		BackgroundColor3=Color3.fromRGB(200,240,255),BackgroundTransparency=0,BorderSizePixel=0,ZIndex=6})
+	corner(head,"full")
+	local rad=math.rad(angle)
+	tween(star,0.9,{Position=UDim2.fromScale(startX+math.cos(rad)*1.35,startY+math.sin(rad)*1.35),
+		BackgroundTransparency=1,Size=UDim2.fromOffset(length*0.25,1)},Enum.EasingStyle.Quad)
+	tween(glow,0.9,{BackgroundTransparency=1})
+	tween(head,0.9,{BackgroundTransparency=1})
+	task.delay(0.95,function() star:Destroy() end)
+end
+
+task.spawn(function()
+	while gui.Parent do
+		task.wait(RNG:NextNumber(1.4,3.8))
+		if shootEnabled and fxEnabled then
+			fireShootingStar()
+			if RNG:NextNumber()>0.60 then task.delay(RNG:NextNumber(0.1,0.5),fireShootingStar) end
+		end
+	end
+end)
+
+-- ============================================================
+-- Rain
+-- ============================================================
+local rainDrops={}
+for i=1,55 do
+	local w=RNG:NextInteger(1,2)
+	local h=RNG:NextInteger(14,30)
+	local x=RNG:NextNumber(-0.05,1.05)
+	local d=new("Frame",{Parent=fxLayer,AnchorPoint=Vector2.new(0.5,0),
+		Position=UDim2.fromScale(x,RNG:NextNumber(0,1)),Size=UDim2.fromOffset(w,h),
+		BackgroundColor3=C.Rain,BackgroundTransparency=RNG:NextNumber(0.42,0.70),
+		BorderSizePixel=0,ZIndex=5,Rotation=12})
+	corner(d,"full")
+	new("UIGradient",{Parent=d,Transparency=ns(0,0.08,0.5,0.28,1,1)})
+	table.insert(rainDrops,{obj=d,x=x,speed=RNG:NextNumber(0.55,1.25)})
+end
+
+-- ============================================================
+-- Border
+-- ============================================================
+local borderGlow=new("Frame",{Parent=wrap,Size=UDim2.new(1,4,1,4),
+	AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+	BackgroundTransparency=1,ZIndex=4})
+corner(borderGlow,20)
+stroke(borderGlow,C.AccentGlow,1.5,0.72)
+
+local border=new("Frame",{Parent=wrap,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=5})
+corner(border,18)
+local borderStroke=stroke(border,Color3.fromRGB(38,95,195),1.5,1)
+
+-- ============================================================
+-- Top Bar
+-- ============================================================
+local top=new("Frame",{Parent=main,Size=UDim2.new(1,0,0,56),BackgroundTransparency=1,ZIndex=10})
+
+local topLine=new("Frame",{Parent=main,Position=UDim2.fromOffset(0,56),
+	Size=UDim2.new(1,0,0,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=10})
+new("UIGradient",{Parent=topLine,Color=ColorSequence.new({
+	ColorSequenceKeypoint.new(0,  Color3.fromRGB(0,0,0)),
+	ColorSequenceKeypoint.new(0.3,Color3.fromRGB(40,100,220)),
+	ColorSequenceKeypoint.new(0.7,Color3.fromRGB(40,100,220)),
+	ColorSequenceKeypoint.new(1,  Color3.fromRGB(0,0,0)),
+})})
+
+-- Logo รูปจริง
+local logoBox=new("ImageLabel",{Parent=top,AnchorPoint=Vector2.new(0.5,0.5),
+	Position=UDim2.fromOffset(34,28),Size=UDim2.fromOffset(34,34),
+	BackgroundTransparency=1,Image="rbxassetid://131388691411107",
+	ScaleType=Enum.ScaleType.Fit,ZIndex=10})
+corner(logoBox,"full")
+
+local logoDot=new("Frame",{Parent=top,AnchorPoint=Vector2.new(0.5,0.5),
+	Position=UDim2.fromOffset(34,28),Size=UDim2.fromOffset(40,40),
+	BackgroundTransparency=1,ZIndex=9})
+corner(logoDot,"full")
+stroke(logoDot,C.Accent,1,0.72)
+
+label(top,"BY Honymoon Hub",15,C.Accent,Enum.Font.GothamBold,UDim2.fromOffset(54,18),UDim2.fromOffset(140,18),{ZIndex=10})
+label(top,"v3.0  ·  APL",10,C.Dim,Enum.Font.GothamMedium,UDim2.fromOffset(54,37),UDim2.fromOffset(100,13),{ZIndex=10})
+
+local function winButton(offset,iconName,hoverColor)
+	local b=new("TextButton",{Parent=top,Text="",AutoButtonColor=false,
+		AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-offset,0,28),
+		Size=UDim2.fromOffset(28,28),BackgroundColor3=Color3.new(1,1,1),
+		BackgroundTransparency=1,ZIndex=10})
+	corner(b,8)
+	local _,list=iconBox(b,iconName,C.Sub,14)
+	b.MouseEnter:Connect(function() tween(b,0.2,{BackgroundTransparency=0.88}) paint(list,hoverColor or C.Accent) end)
+	b.MouseLeave:Connect(function() tween(b,0.2,{BackgroundTransparency=1}) paint(list,C.Sub) end)
+	pressable(b,0.82)
+	return b
+end
+
+local closeBtn=winButton(16,"close",C.Danger)
+local maxBtn  =winButton(50,"maximize")
+local minBtn  =winButton(84,"minimize")
+
+-- ============================================================
+-- Sidebar
+-- ============================================================
+local side=new("Frame",{Parent=main,Position=UDim2.fromOffset(0,56),
+	Size=UDim2.new(0,188,1,-56),BackgroundColor3=C.SideBar,BorderSizePixel=0,ZIndex=8,
+	BackgroundTransparency=0.35})
+
+local sideRight=new("Frame",{Parent=side,AnchorPoint=Vector2.new(1,0),
+	Position=UDim2.fromScale(1,0),Size=UDim2.new(0,1,1,0),
+	BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=9})
+new("UIGradient",{Parent=sideRight,Rotation=90,Color=ColorSequence.new({
+	ColorSequenceKeypoint.new(0,  Color3.fromRGB(0,0,0)),
+	ColorSequenceKeypoint.new(0.3,Color3.fromRGB(28,68,165)),
+	ColorSequenceKeypoint.new(0.7,Color3.fromRGB(28,68,165)),
+	ColorSequenceKeypoint.new(1,  Color3.fromRGB(0,0,0)),
+})})
+
+local highlight=new("Frame",{Parent=side,Position=UDim2.fromOffset(12,20),
+	Size=UDim2.fromOffset(164,36),BackgroundColor3=C.Select,BackgroundTransparency=0.05,BorderSizePixel=0})
+corner(highlight,10)
+stroke(highlight,Color3.new(1,1,1),1,0.90)
+new("UIGradient",{Parent=highlight,Transparency=ns(0,0,1,0.4)})
+
+local dot=new("Frame",{Parent=side,Position=UDim2.fromOffset(3,33),
+	Size=UDim2.fromOffset(5,5),BackgroundColor3=C.Accent,BorderSizePixel=0})
+corner(dot,"full")
+
+new("Frame",{Parent=side,Position=UDim2.new(0,24,1,-58),
+	Size=UDim2.fromOffset(140,1),BackgroundColor3=Color3.fromRGB(18,35,75),BorderSizePixel=0})
+
+-- ============================================================
+-- Content Panel
+-- ============================================================
+local panel=new("Frame",{Parent=main,Position=UDim2.fromOffset(188,56),
+	Size=UDim2.new(1,-188,1,-56),BackgroundColor3=C.Panel,BorderSizePixel=0,ZIndex=10,
+	BackgroundTransparency=0.75})
+
+local content=new("Frame",{Parent=panel,Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+
+-- ============================================================
+-- Toast
+-- ============================================================
+local toast=new("Frame",{Parent=main,AnchorPoint=Vector2.new(0.5,1),
+	Position=UDim2.new(0.5,94,1,60),Size=UDim2.fromOffset(0,34),
+	AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=Color3.fromRGB(10,16,36),
+	BorderSizePixel=0,ZIndex=20})
+corner(toast,10)
+stroke(toast,C.Accent2,1,0.3)
+new("UIPadding",{Parent=toast,PaddingLeft=UDim.new(0,14),PaddingRight=UDim.new(0,14)})
+local toastAccent=new("Frame",{Parent=toast,Position=UDim2.fromOffset(0,4),
+	Size=UDim2.new(0,2,1,-8),BackgroundColor3=C.Accent,BorderSizePixel=0,ZIndex=21})
+corner(toastAccent,"full")
+local toastText=label(toast,"",13,C.Text,Enum.Font.GothamMedium,
+	UDim2.fromOffset(6,0),UDim2.new(0,0,1,0),
+	{AutomaticSize=Enum.AutomaticSize.X,ZIndex=21,TextTruncate=Enum.TextTruncate.None})
+
+local toastId=0
+local function notify(msg,color)
+	toastId+=1 local id=toastId
+	toastText.Text=msg
+	toastText.TextColor3=color or C.Text
+	toastAccent.BackgroundColor3=color or C.Accent
+	tween(toast,0.5,{Position=UDim2.new(0.5,94,1,-14)},Enum.EasingStyle.Back)
+	task.delay(2.6,function()
+		if id==toastId then
+			tween(toast,0.35,{Position=UDim2.new(0.5,94,1,60)},Enum.EasingStyle.Quint,Enum.EasingDirection.In)
+		end
+	end)
+end
+
+-- ============================================================
+-- Pages & Widgets
+-- ============================================================
+local order=0
+local function nextOrder() order+=1 return order end
+local pages={}
+
+local function makePage()
+	local cg=new("CanvasGroup",{Parent=content,Size=UDim2.fromScale(1,1),
+		BackgroundTransparency=1,Visible=false,GroupTransparency=1})
+	local sc=new("ScrollingFrame",{Parent=cg,Size=UDim2.fromScale(1,1),
+		BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
+		ScrollBarImageColor3=C.Accent,ScrollBarImageTransparency=0.5,
+		CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+		ScrollingDirection=Enum.ScrollingDirection.Y})
+	new("UIPadding",{Parent=sc,PaddingTop=UDim.new(0,14),PaddingLeft=UDim.new(0,16),
+		PaddingRight=UDim.new(0,16),PaddingBottom=UDim.new(0,16)})
+	new("UIListLayout",{Parent=sc,Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder})
+	table.insert(pages,cg)
+	return sc
+end
+
+local function section(parent,text)
+	local row=new("Frame",{Parent=parent,Size=UDim2.new(1,0,0,22),
+		BackgroundTransparency=1,LayoutOrder=nextOrder()})
+	new("UIListLayout",{Parent=row,FillDirection=Enum.FillDirection.Horizontal,
+		VerticalAlignment=Enum.VerticalAlignment.Center,Padding=UDim.new(0,7)})
+	local d=new("Frame",{Parent=row,Size=UDim2.fromOffset(5,5),BackgroundColor3=C.Accent,BorderSizePixel=0})
+	corner(d,"full")
+	label(row,text,13,Color3.fromRGB(90,175,255),Enum.Font.GothamBold,UDim2.new(),UDim2.new(1,-12,1,0))
+	return row
+end
+
+local function divider(parent)
+	return new("Frame",{Parent=parent,Size=UDim2.new(1,0,0,1),
+		BackgroundColor3=Color3.fromRGB(18,36,78),BorderSizePixel=0,LayoutOrder=nextOrder()})
+end
+
+local function cardBase(parent,h)
+	local f=new("TextButton",{Parent=parent,Text="",AutoButtonColor=false,
+		Size=UDim2.new(1,0,0,h),BackgroundColor3=C.Card,
+		BorderSizePixel=0,ClipsDescendants=true,LayoutOrder=nextOrder()})
+	corner(f,10)
+	local st=stroke(f,C.Stroke,1)
+	local topShine=new("Frame",{Parent=f,Size=UDim2.new(1,-32,0,1),Position=UDim2.fromOffset(16,0),
+		BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=0.90,BorderSizePixel=0})
+	f.MouseEnter:Connect(function()
+		tween(f,0.22,{BackgroundColor3=C.CardHover}) tween(st,0.22,{Color=C.StrokeHi})
+		tween(topShine,0.22,{BackgroundTransparency=0.78})
+	end)
+	f.MouseLeave:Connect(function()
+		tween(f,0.22,{BackgroundColor3=C.Card}) tween(st,0.22,{Color=C.Stroke})
+		tween(topShine,0.22,{BackgroundTransparency=0.90})
+	end)
+	return f,st
+end
+
+local function rowText(f,title,desc,rightPad)
+	if desc then
+		label(f,title,14,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(16,10),UDim2.new(1,-(rightPad+16),0,18))
+		label(f,desc,12,C.Sub,Enum.Font.Gotham,UDim2.fromOffset(16,29),UDim2.new(1,-(rightPad+16),0,16))
+	else
+		label(f,title,14,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(16,0),UDim2.new(1,-(rightPad+16),1,0))
+	end
+end
+
+local function toggleRow(parent,title,desc,default,cb)
+	local f=cardBase(parent,desc and 60 or 46)
+	rowText(f,title,desc,86)
+	local track=new("Frame",{Parent=f,AnchorPoint=Vector2.new(1,0.5),
+		Position=UDim2.new(1,-16,0.5,0),Size=UDim2.fromOffset(48,26),
+		BackgroundColor3=C.TrackOff,BorderSizePixel=0})
+	corner(track,"full")
+	stroke(track,Color3.new(1,1,1),1,0.90)
+	local knob=new("Frame",{Parent=track,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.new(0,13,0.5,0),Size=UDim2.fromOffset(18,18),
+		BackgroundColor3=C.Accent,BorderSizePixel=0})
+	corner(knob,"full")
+	local state=false
+	local function set(v,silent)
+		state=v
+		tween(track,0.3,{BackgroundColor3=v and C.TrackOn or C.TrackOff})
+		tween(knob,0.42,{Position=UDim2.new(0,v and 35 or 13,0.5,0)},Enum.EasingStyle.Back)
+		tween(knob,0.3,{BackgroundColor3=v and Color3.fromRGB(220,242,255) or C.Accent})
+		local b=tween(knob,0.14,{Size=UDim2.fromOffset(24,18)})
+		b.Completed:Connect(function() tween(knob,0.3,{Size=UDim2.fromOffset(18,18)},Enum.EasingStyle.Back) end)
+		if not silent and cb then task.spawn(cb,v) end
+	end
+	set(default and true or false,true)
+	f.MouseButton1Click:Connect(function() ripple(f) set(not state) end)
+	return set
+end
+
+local function buttonRow(parent,title,desc,cb,color)
+	local f=cardBase(parent,desc and 60 or 46)
+	rowText(f,title,desc,46)
+	local ic,list=iconBox(f,"chevron",C.Sub,14)
+	ic.Position=UDim2.new(1,-26,0.5,0)
+	pressable(f,0.98)
+	local ac=color or C.Accent
+	f.MouseEnter:Connect(function() tween(ic,0.3,{Position=UDim2.new(1,-22,0.5,0)}) paint(list,ac) end)
+	f.MouseLeave:Connect(function() tween(ic,0.3,{Position=UDim2.new(1,-26,0.5,0)}) paint(list,C.Sub) end)
+	f.MouseButton1Click:Connect(function() ripple(f) if cb then task.spawn(cb) end end)
+	return f
+end
+
+local function sliderRow(parent,scroll,title,min,max,default,suffix,cb)
+	local f=cardBase(parent,68)
+	label(f,title,14,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(16,10),UDim2.new(1,-130,0,18))
+	local val=label(f,"",13,C.Accent,Enum.Font.GothamBold,
+		UDim2.new(1,-115,0,10),UDim2.fromOffset(99,18),{TextXAlignment=Enum.TextXAlignment.Right})
+	local bar=new("Frame",{Parent=f,Position=UDim2.fromOffset(16,46),Size=UDim2.new(1,-32,0,5),
+		BackgroundColor3=C.TrackOff,BorderSizePixel=0})
+	corner(bar,"full")
+	local fill=new("Frame",{Parent=bar,Size=UDim2.fromScale(0,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0})
+	corner(fill,"full")
+	new("UIGradient",{Parent=fill,Color=ColorSequence.new(C.Accent2,C.Accent)})
+	local knob=new("Frame",{Parent=bar,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0,0.5),
+		Size=UDim2.fromOffset(14,14),BackgroundColor3=Color3.fromRGB(205,232,255),BorderSizePixel=0})
+	corner(knob,"full") stroke(knob,C.Accent2,2)
+	local ks=new("UIScale",{Parent=knob})
+	local value
+	local function set(v,silent)
+		v=math.clamp(math.floor(v+0.5),min,max)
+		if v==value then return end value=v
+		local a=(v-min)/(max-min)
+		tween(fill,0.16,{Size=UDim2.fromScale(a,1)}) tween(knob,0.16,{Position=UDim2.fromScale(a,0.5)})
+		val.Text=v..(suffix or "")
+		if not silent and cb then task.spawn(cb,v) end
+	end
+	local dragging
+	local function update(x) local a=math.clamp((x-bar.AbsolutePosition.X)/bar.AbsoluteSize.X,0,1) set(min+a*(max-min)) end
+	f.InputBegan:Connect(function(input) if isPress(input) then dragging=input scroll.ScrollingEnabled=false tween(ks,0.3,{Scale=1.4},Enum.EasingStyle.Back) update(input.Position.X) end end)
+	bind(UserInputService.InputChanged,function(input) if dragging and isMove(input,dragging) then update(input.Position.X) end end)
+	bind(UserInputService.InputEnded,function(input) if dragging and isEnd(input,dragging) then dragging=nil scroll.ScrollingEnabled=true tween(ks,0.3,{Scale=1}) end end)
+	set(default,true) return set
+end
+
+local function inputRow(parent,title,placeholder,cb)
+	local f=cardBase(parent,82)
+	label(f,title,14,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(16,10),UDim2.new(1,-32,0,18))
+	local field=new("Frame",{Parent=f,Position=UDim2.fromOffset(16,36),Size=UDim2.new(1,-32,0,28),
+		BackgroundColor3=Color3.fromRGB(7,9,18),BorderSizePixel=0})
+	corner(field,7)
+	local st=stroke(field,C.Stroke,1)
+	local tb=new("TextBox",{Parent=field,Position=UDim2.fromOffset(10,0),Size=UDim2.new(1,-20,1,0),
+		BackgroundTransparency=1,Text="",PlaceholderText=placeholder,
+		PlaceholderColor3=Color3.fromRGB(75,95,135),TextColor3=C.Text,
+		TextSize=12,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,
+		ClearTextOnFocus=false,ClipsDescendants=true})
+	tb.Focused:Connect(function() tween(st,0.22,{Color=C.Accent}) end)
+	tb.FocusLost:Connect(function() tween(st,0.22,{Color=C.Stroke}) if cb then task.spawn(cb,tb.Text) end end)
+	return tb
+end
+
+local function statRow(parent,names)
+	local row=new("Frame",{Parent=parent,Size=UDim2.new(1,0,0,72),BackgroundTransparency=1,LayoutOrder=nextOrder()})
+	new("UIListLayout",{Parent=row,FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
+	local n,out=#names,{}
+	for i,name in ipairs(names) do
+		local c=new("Frame",{Parent=row,Size=UDim2.new(1/n,-8*(n-1)/n,1,0),BackgroundColor3=C.Card,BorderSizePixel=0,LayoutOrder=i})
+		corner(c,10)
+		local st=stroke(c,C.Stroke,1)
+		local topL=new("Frame",{Parent=c,AnchorPoint=Vector2.new(0.5,0),Position=UDim2.fromScale(0.5,0),
+			Size=UDim2.new(0.6,0,0,2),BackgroundColor3=C.Accent,BorderSizePixel=0,BackgroundTransparency=0.65})
+		c.MouseEnter:Connect(function() tween(st,0.22,{Color=C.StrokeHi}) tween(topL,0.22,{BackgroundTransparency=0.28}) end)
+		c.MouseLeave:Connect(function() tween(st,0.22,{Color=C.Stroke}) tween(topL,0.22,{BackgroundTransparency=0.65}) end)
+		label(c,name,11,C.Sub,Enum.Font.GothamMedium,UDim2.fromOffset(14,10),UDim2.new(1,-28,0,15))
+		out[name]=label(c,"...",20,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(14,30),UDim2.new(1,-28,0,24))
+	end
+	return out
+end
+
+local function infoCard(parent,text,color)
+	local f=new("Frame",{Parent=parent,Size=UDim2.new(1,0,0,32),BackgroundColor3=C.Card,
+		BorderSizePixel=0,LayoutOrder=nextOrder()})
+	corner(f,8)
+	stroke(f,color or C.Stroke,1)
+	label(f,text,12,color or C.Sub,Enum.Font.GothamMedium,UDim2.fromOffset(12,0),UDim2.new(1,-24,1,0))
+	return f
+end
+
+-- ============================================================
+-- Game Logic Helpers (SPECTRA Farm)
+-- ============================================================
+local function safeGet()
+	if PlayerData and type(PlayerData.Get)=="function" then
+		local ok,d=pcall(PlayerData.Get)
+		return ok and type(d)=="table" and d or {}
+	end
+	return {}
+end
+
+local SLOT1={}
+for _,p in ipairs({"eq_rd","eq_tw","eq_sb","eq_op","eq_wb","eq_bl","eq_gb","eq_se"}) do SLOT1[p]=true end
+local function gearSlot(t) return SLOT1[t and t:sub(1,5) or ""] and 1 or 2 end
+local STAT_W={atk=200,atkFlat=1.5,crit=800,critDmg=600,spd=400,sp=500,en=300,hp=50,dr=600,dodge=400,heal=200,ls=400}
+local function gearScore(g)
+	if type(g)~="table" then return 0 end
+	local s=(tonumber(g.r) or 1)*500+(tonumber(g.l) or 0)*20
+	if type(g.s)=="table" then for k,v in pairs(g.s) do s+=(tonumber(v) or 0)*(STAT_W[k] or 100) end end
+	return s
+end
+
+local function calcBestTeam()
+	-- ใช้ทีมที่ตั้งไว้จริงใน game ก่อน ถ้าไม่มีค่อยหาจาก owned
+	local d=safeGet()
+	local list={}
+
+	-- ลองใช้ d.team ก่อน (ทีมที่ตั้งไว้จริง)
+	local currentTeam = type(d.team)=="table" and d.team or {}
+	for _, fkey in ipairs(currentTeam) do
+		if Meta then
+			local ok,fs=pcall(Meta.FighterStats,d,fkey)
+			if ok and fs then
+				table.insert(list,{key=fkey,power=(fs.atk or 0)*2+(fs.hp or 0),
+					atk=math.floor(fs.atk or 0),hp=math.floor(fs.hp or 0)})
+			end
+		else
+			table.insert(list,{key=fkey,power=0,atk=0,hp=0})
+		end
+	end
+
+	-- ถ้าทีมว่าง ค่อยหาจาก owned ทั้งหมด
+	if #list == 0 then
+		for fkey in pairs(type(d.owned)=="table" and d.owned or {}) do
+			if Meta then
+				local ok,fs=pcall(Meta.FighterStats,d,fkey)
+				if ok and fs and (fs.atk or 0)>0 then
+					table.insert(list,{key=fkey,power=(fs.atk or 0)*2+(fs.hp or 0),
+						atk=math.floor(fs.atk or 0),hp=math.floor(fs.hp or 0)})
+				end
+			else
+				table.insert(list,{key=fkey,power=0,atk=0,hp=0})
+			end
+		end
+		table.sort(list,function(a,b) return a.power>b.power end)
+		local t={}; for i=1,math.min(4,#list) do t[i]=list[i] end; return t
+	end
+
+	return list
+end
+
+local function buildGearPool(d,teamKeys)
+	local pool={}
+	for _,fkey in ipairs(teamKeys) do
+		pool[fkey]={[1]={}, [2]={}}
+		for gid,g in pairs(type(d.gear)=="table" and d.gear or {}) do
+			if Equip then
+				local ok,fits=pcall(Equip.Is,g,fkey)
+				if ok and fits then
+					local slot=gearSlot(g.t)
+					local score=gearScore(g)
+					-- เพิ่ม quality bonus จาก Equip.Quality ถ้ามี
+					local ok2,q=pcall(Equip.Quality,g)
+					if ok2 and q then score = score + (tonumber(q) or 0)*50 end
+					table.insert(pool[fkey][slot],{id=gid,score=score,r=g.r,t=g.t})
+				end
+			end
+		end
+		for slot=1,2 do
+			table.sort(pool[fkey][slot],function(a,b) return a.score>b.score end)
+		end
+	end
+	return pool
+end
+
+local function assignGearsToTeam(d,teamKeys)
+	local pool=buildGearPool(d,teamKeys)
+	local usedIds,result={},{}
+	for _,fkey in ipairs(teamKeys) do result[fkey]={} end
+	for slot=1,2 do
+		local candidates={}
+		for _,fkey in ipairs(teamKeys) do
+			for _,g in ipairs(pool[fkey][slot]) do
+				if not usedIds[g.id] then table.insert(candidates,{fkey=fkey,gear=g,score=g.score}) end
+			end
+		end
+		table.sort(candidates,function(a,b) return a.score>b.score end)
+		local slotFilled={}
+		for _,c in ipairs(candidates) do
+			if not slotFilled[c.fkey] and not usedIds[c.gear.id] then
+				table.insert(result[c.fkey],{id=c.gear.id,slot=slot,r=c.gear.r,score=c.score})
+				usedIds[c.gear.id]=true; slotFilled[c.fkey]=true
+			end
+		end
+	end
+	return result
+end
+
+local function calcBestPet()
+	local d=safeGet(); local list={}
+	for pid,pv in pairs(type(d.petBag)=="table" and d.petBag or {}) do
+		local def=Pets and pcall(Pets.Def,pv.k) and Pets.Def(pv.k) or nil
+		table.insert(list,{id=pid,key=pv.k,name=def and def.name or pv.k,
+			rarity=def and def.rarity or 0,stars=pv.st or 0})
+	end
+	table.sort(list,function(a,b)
+		if a.rarity~=b.rarity then return a.rarity>b.rarity end
+		return a.stars>b.stars
+	end)
+	return list[1]
+end
+
+local function getPassState(key)
+	local d=safeGet()
+	return type(d.passOwn)=="table" and d.passOwn[key]==true or false
+end
+
+local function setPassState(key,on)
+	local d=safeGet(); if not d then return end
+	if type(d.passOwn)~="table" then d.passOwn={} end
+	d.passOwn[key]=on
+end
+
+-- Speed remote
+local SpeedRemote = Remotes and Remotes:FindFirstChild("Speed")
+
+local function applyPassEffect(key,on)
+	if key=="speed" then
+		-- BattleClock.set เปลี่ยน speed ใน battle
+		if BattleClock then pcall(BattleClock.set, on and 3 or 2) end
+		-- Speed remote (server-side pass)
+		if SpeedRemote then pcall(function() SpeedRemote:InvokeServer(on and "on" or "off") end) end
+	elseif key=="bag" then
+		-- เพิ่ม gear bag size ใน client data
+		local d=safeGet()
+		if d then d.bagSize = on and 350 or 100 end
+	elseif key=="petbag" then
+		local d=safeGet()
+		if d then d.petBagSize = on and 200 or 100 end
+	elseif key=="drops" then
+		local d=safeGet()
+		if d then d.dropMult = on and 2 or 1 end
+	elseif key=="autoskip" then
+		-- toggle skipSummon ใน opts จริง
+		local d=safeGet()
+		if d and type(d.opts)=="table" then
+			d.opts.skipSummon = on
+		end
+		if UIModule then pcall(UIModule.ToggleAutoSkip) end
+	elseif key=="instantcrest" then
+		if on and CrestsUI then pcall(CrestsUI.Instant) end
+	elseif key=="vip" then
+		local d=safeGet()
+		if d then
+			d.passOwn = d.passOwn or {}
+			d.passOwn.vip = on
+			d.passOwn.vipGems = on
+		end
+	end
+end
+
+local function farmFmt(n)
+	n=tonumber(n) or 0
+	if n>=1e6 then return string.format("%.2fM",n/1e6)
+	elseif n>=1e3 then return string.format("%.1fK",n/1e3) end
+	return tostring(math.floor(n))
+end
+
+-- ============================================================
+-- Tabs
+-- ============================================================
+local TABS = {
+	{"home",    "Main"},
+	{"farm",    "ฟาร์มเพชร"},
+	{"gamepass","Gamepass"},
+	{"user",    "Player"},
+	{"plane",   "Webhook"},
+	{"gauge",   "Performance"},
+	{"gear",    "Settings"},
+}
+local scrolls={}
+for i=1,#TABS do scrolls[i]=makePage() end
+
+-- ============================================================
+-- TAB 1: MAIN
+-- ============================================================
+local mp=scrolls[1]
+section(mp,"Dashboard / แดชบอร์ด")
+
+local dash=new("Frame",{Parent=mp,Size=UDim2.new(1,0,0,120),BackgroundTransparency=1,LayoutOrder=nextOrder()})
+local banner=new("CanvasGroup",{Parent=dash,Size=UDim2.new(0.5,-6,1,0),BackgroundColor3=Color3.fromRGB(8,18,55),BorderSizePixel=0})
+corner(banner,12)
+local bannerBg=new("Frame",{Parent=banner,Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0})
+local bannerGrad=new("UIGradient",{Parent=bannerBg,Color=ColorSequence.new({
+	ColorSequenceKeypoint.new(0,Color3.fromRGB(4,14,48)),
+	ColorSequenceKeypoint.new(0.5,Color3.fromRGB(18,75,175)),
+	ColorSequenceKeypoint.new(1,Color3.fromRGB(4,18,75))}),Rotation=30})
+local swirlHolder=new("Frame",{Parent=banner,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+local swirlScale=new("UIScale",{Parent=swirlHolder})
+local swirlColors={Color3.fromRGB(8,28,75),Color3.fromRGB(38,115,215),Color3.fromRGB(18,55,155),Color3.fromRGB(75,175,255),Color3.fromRGB(4,18,58),Color3.fromRGB(55,135,195)}
+local rnd=Random.new(42) local swirls={}
+for i=1,22 do
+	local x,y=rnd:NextNumber(-0.1,1.1),rnd:NextNumber(-0.25,1.25)
+	local f=new("Frame",{Parent=swirlHolder,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(x,y),
+		Size=UDim2.fromOffset(rnd:NextInteger(130,350),rnd:NextInteger(25,115)),
+		Rotation=rnd:NextNumber(0,180),BackgroundTransparency=1})
+	corner(f,"full")
+	stroke(f,swirlColors[i%#swirlColors+1],rnd:NextInteger(4,13),rnd:NextNumber(0,0.4))
+	table.insert(swirls,{f=f,base=f.Rotation,x=x,y=y,sp=rnd:NextNumber(0.22,0.55)*(i%2==0 and 1 or -1),ph=rnd:NextNumber(0,math.pi*2)})
+end
+local shade=new("Frame",{Parent=banner,Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,ZIndex=2})
+new("UIGradient",{Parent=shade,Transparency=ns(0,0.3,0.55,0.88,1,1)})
+label(banner,"Honymoon Hub",20,Color3.fromRGB(75,198,255),Enum.Font.GothamBold,UDim2.fromOffset(14,12),UDim2.new(1,-28,0,24),{ZIndex=3})
+label(banner,"Welcome back, "..LP.DisplayName,12,Color3.fromRGB(155,208,255),Enum.Font.GothamMedium,UDim2.fromOffset(14,38),UDim2.new(1,-28,0,16),{ZIndex=3})
+banner.MouseEnter:Connect(function() tween(swirlScale,0.6,{Scale=1.14}) end)
+banner.MouseLeave:Connect(function() tween(swirlScale,0.6,{Scale=1}) end)
+
+local RING_VALUE,RING_MAX,RING_UNIT=12,24,"HOURS"
+local ringCard=new("Frame",{Parent=dash,Position=UDim2.new(0.5,6,0,0),Size=UDim2.new(0.5,-6,1,0),BackgroundColor3=C.Card,BorderSizePixel=0})
+corner(ringCard,12) local ringStroke=stroke(ringCard,C.Stroke,1)
+ringCard.MouseEnter:Connect(function() tween(ringStroke,0.22,{Color=C.StrokeHi}) end)
+ringCard.MouseLeave:Connect(function() tween(ringStroke,0.22,{Color=C.Stroke}) end)
+local ringHolder=new("Frame",{Parent=ringCard,AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0,14,0.5,0),Size=UDim2.fromOffset(86,86),BackgroundTransparency=1})
+local ringTrack=new("Frame",{Parent=ringHolder,Size=UDim2.fromScale(1,1),BackgroundColor3=C.RingTrack,BorderSizePixel=0,ZIndex=1})
+corner(ringTrack,"full")
+local ringGrads={}
+for s=0,1 do
+	local clip=new("Frame",{Parent=ringHolder,Position=UDim2.fromScale(s*0.5,0),Size=UDim2.fromScale(0.5,1),BackgroundTransparency=1,ClipsDescendants=true,ZIndex=2})
+	local circ=new("Frame",{Parent=clip,Position=UDim2.fromScale(-s,0),Size=UDim2.fromScale(2,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0})
+	corner(circ,"full")
+	ringGrads[s]=new("UIGradient",{Parent=circ,Color=ColorSequence.new(Color3.fromRGB(38,135,215),C.Accent),Transparency=ns(0,0,0.499,0,0.5,1,1,1),Rotation=s==0 and -180 or 0})
+end
+local ringMask=new("Frame",{Parent=ringHolder,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(68,68),BackgroundColor3=C.Card,BorderSizePixel=0,ZIndex=3})
+corner(ringMask,"full")
+local ringNum=label(ringMask,"0",22,C.Text,Enum.Font.GothamBold,UDim2.new(0,0,0.5,-18),UDim2.new(1,0,0,24),{TextXAlignment=Enum.TextXAlignment.Center})
+label(ringMask,RING_UNIT,7,C.Sub,Enum.Font.GothamBold,UDim2.new(0,0,0.5,8),UDim2.new(1,0,0,10),{TextXAlignment=Enum.TextXAlignment.Center})
+label(ringCard,"Session",17,C.Text,Enum.Font.GothamBold,UDim2.new(0,112,0.5,-24),UDim2.new(1,-126,0,24))
+label(ringCard,"Active time",12,C.Sub,Enum.Font.GothamMedium,UDim2.new(0,112,0.5,4),UDim2.new(1,-126,0,16))
+local ringValue=Instance.new("NumberValue")
+ringValue.Changed:Connect(function(p) ringGrads[1].Rotation=math.clamp(p*360,0,180) ringGrads[0].Rotation=math.clamp(p*360-360,-180,0) ringNum.Text=tostring(math.floor(p*RING_MAX+0.5)) end)
+local function playRing() ringValue.Value=0 tween(ringValue,1.5,{Value=math.clamp(RING_VALUE/RING_MAX,0,1)},Enum.EasingStyle.Quint) end
+
+divider(mp)
+section(mp,"Quick Actions / การกระทำด่วน")
+toggleRow(mp,"Auto Skip Battle / ข้ามแบทเทิลอัตโนมัติ","ข้าม animation battle",false,function(v) notify(v and "✅ Auto Skip ON" or "⏹ Auto Skip OFF") end)
+toggleRow(mp,"Speed Boost / เพิ่มความเร็ว","เพิ่มความเร็วในฉาก battle",false,function(v)
+	if BattleClock then pcall(BattleClock.set, v and 3 or 2) end
+	notify(v and "⚡ Speed 3x ON" or "⏹ Speed ปกติ")
+end)
+buttonRow(mp,"Resync Data / ซิงค์ข้อมูล","ดึงข้อมูลผู้เล่นใหม่จาก server",function()
+	local remote=ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Resync")
+	if remote then pcall(function() remote:FireServer() end) end
+	notify("🔄 Resync แล้ว")
+end)
+
+-- ============================================================
+-- TAB 2: FARM
+-- ============================================================
+local fp=scrolls[2]
+
+section(fp,"สถานะฟาร์ม / Farm Status")
+local farmStatCard=cardBase(fp,110)
+local waveLabel  =label(farmStatCard,"Wave: —",        13,C.Text, Enum.Font.GothamBold,  UDim2.fromOffset(16,10),UDim2.new(1,-32,0,18))
+local gemsLabel  =label(farmStatCard,"Gems/Wave: —",   12,C.Gold, Enum.Font.GothamMedium,UDim2.fromOffset(16,30),UDim2.new(1,-32,0,16))
+local phLabel    =label(farmStatCard,"Gems/hr: —",     12,C.Green,Enum.Font.GothamMedium,UDim2.fromOffset(16,48),UDim2.new(1,-32,0,16))
+local petLabel   =label(farmStatCard,"Pet: —",         12,C.Orange,Enum.Font.GothamMedium,UDim2.fromOffset(16,66),UDim2.new(1,-32,0,16))
+local farmStLabel=label(farmStatCard,"สถานะ: ⏹ หยุด",12,C.Sub,  Enum.Font.GothamMedium,UDim2.fromOffset(16,86),UDim2.new(1,-32,0,16))
+
+local teamResultCard=cardBase(fp,46)
+local teamResultLabel=label(teamResultCard,"ทีม: กด คำนวณทีม ก่อน",12,C.Sub,Enum.Font.GothamMedium,UDim2.fromOffset(16,0),UDim2.new(1,-32,1,0))
+
+section(fp,"ควบคุมฟาร์ม / Farm Control")
+
+buttonRow(fp,"🔍 คำนวณทีม + Gear ดีสุด","ใช้ทีมปัจจุบัน หาเกียร์ที่ดีสุดให้แต่ละตัว",function()
+	notify("🔍 กำลังคำนวณ...")
+	local d=safeGet()
+	farmBestTeam=calcBestTeam()
+	local teamKeys={}
+	for _,m in ipairs(farmBestTeam) do table.insert(teamKeys,m.key) end
+	farmBestGears=assignGearsToTeam(d,teamKeys)
+	farmBestPetData=calcBestPet()
+
+	-- แสดงผลรายละเอียด
+	local lines={}
+	for _,m in ipairs(farmBestTeam) do
+		local gears=farmBestGears[m.key] or {}
+		local gStr=#gears>0 and (#gears.." gear") or "ไม่มีเกียร์"
+		table.insert(lines, m.key:upper().."("..m.atk.."atk/"..gStr..")")
+	end
+	teamResultLabel.Text=#lines>0 and table.concat(lines," | ") or "ไม่มีข้อมูล"
+	notify("✅ พบ "..#farmBestTeam.." ตัว — กด ใส่ Gear เพื่อ equip",C.Green)
+end,C.Accent)
+
+buttonRow(fp,"🛡️ ใส่ Gear ที่ดีสุดให้ทีม","equip เกียร์ที่คำนวณแล้วให้ตัวละครในทีม",function()
+	if #farmBestTeam==0 then notify("⚠️ กด คำนวณทีม ก่อน",C.Orange) return end
+	local ok_cnt,fail_cnt=0,0
+	local report={}
+	for _,m in ipairs(farmBestTeam) do
+		local gears=farmBestGears[m.key] or {}
+		if #gears==0 then
+			table.insert(report,m.key:upper()..":ไม่มีเกียร์")
+		end
+		for _,g in ipairs(gears) do
+			local ok,res=pcall(function()
+				return GearRemote:InvokeServer("equip", m.key, g.slot, g.id)
+			end)
+			if ok and type(res)=="table" and res.ok then
+				ok_cnt+=1
+				table.insert(report,m.key:upper().." S"..g.slot.."✅")
+			else
+				fail_cnt+=1
+				local errMsg = type(res)=="table" and tostring(res.msg or res.err or "") or tostring(res)
+				table.insert(report,m.key:upper().." S"..g.slot.."❌("..errMsg:sub(1,20)..")")
+			end
+			task.wait(0.08)
+		end
+	end
+
+	-- Pet
+	local pet_ok=false
+	if farmBestPetData and PetRemote then
+		local ok,res=pcall(function()
+			return PetRemote:InvokeServer("equip", farmBestPetData.id)
+		end)
+		pet_ok=ok and type(res)=="table" and res.ok
+	end
+
+	local summary=string.format("Gear ✅%d ❌%d | Pet:%s", ok_cnt, fail_cnt, pet_ok and "✅" or "❌")
+	teamResultLabel.Text=table.concat(report," | "):sub(1,120)
+	notify("🛡️ "..summary, ok_cnt>0 and C.Green or C.Orange)
+end,C.Green)
+
+toggleRow(fp,"▶ เปิด/ปิด Farm Loop","วนฟาร์มอัตโนมัติ",false,function(on)
+	farmRunning=on
+	if on then
+		if #farmBestTeam==0 then
+			farmBestTeam=calcBestTeam()
+			local d=safeGet()
+			local keys={}
+			for _,m in ipairs(farmBestTeam) do table.insert(keys,m.key) end
+			farmBestGears=assignGearsToTeam(d,keys)
+			farmBestPetData=calcBestPet()
+			d.team=keys
+			pcall(function() ReplicatedStorage.Remotes.TeamSave:FireServer(keys) end)
+		end
+		farmStLabel.Text="สถานะ: 🟢 กำลังฟาร์ม"
+		notify("▶ ฟาร์มเพชรเริ่มแล้ว",C.Green)
+		farmLoopThread=task.spawn(function()
+			while farmRunning do
+				local d=safeGet()
+				local wave=d.wave or 0
+				waveLabel.Text="Wave: "..tostring(wave)
+				if Defs then
+					local ok1,gr=pcall(Defs.GemRate,d)
+					local ok2,gn=pcall(Defs.WaveGems,wave,ok1 and gr or 1)
+					if ok2 then
+						gemsLabel.Text="Gems/Wave: "..farmFmt(gn).." 💎"
+						local wph=3600/((Defs.BetweenWaves or 2.2)+2)
+						phLabel.Text="Gems/hr: ~"..farmFmt(math.floor(gn*wph)).." 💎"
+					end
+				end
+				local pid=d.petId
+				if pid and d.petBag and d.petBag[pid] then
+					local def=Pets and pcall(Pets.Def,d.petBag[pid].k) and Pets.Def(d.petBag[pid].k) or nil
+					petLabel.Text="Pet: "..(def and def.name:upper() or pid)
+				end
+				farmStLabel.Text="สถานะ: 🟢 Wave "..tostring(d.wave or 0)
+				task.wait(5)
+			end
+		end)
+	else
+		if farmLoopThread then pcall(task.cancel,farmLoopThread); farmLoopThread=nil end
+		farmStLabel.Text="สถานะ: ⏹ หยุด"
+		notify("⏹ หยุดฟาร์มแล้ว")
+	end
+end)
+
+buttonRow(fp,"↻ รีเฟรชข้อมูลฟาร์ม","อัปเดตสถิติ Wave/Gems จากข้อมูลจริง",function()
+	local d=safeGet()
+	local wave=d.wave or 0
+	waveLabel.Text="Wave: "..tostring(wave)
+	if Defs then
+		local ok1,gr=pcall(Defs.GemRate,d)
+		local ok2,gn=pcall(Defs.WaveGems,wave,ok1 and gr or 1)
+		if ok2 then
+			gemsLabel.Text="Gems/Wave: "..farmFmt(gn).." 💎"
+			local wph=3600/((Defs.BetweenWaves or 2.2)+2)
+			phLabel.Text="Gems/hr: ~"..farmFmt(math.floor(gn*wph)).." 💎"
+		end
+	end
+	notify("↻ รีเฟรชข้อมูลแล้ว",C.Accent)
+end)
+
+-- ============================================================
+-- TAB 3: GAMEPASS
+-- ============================================================
+local gp=scrolls[3]
+section(gp,"Gamepass / ฟีเจอร์ Gamepass")
+infoCard(gp,"ฟีเจอร์เหล่านี้ทำงานจริงบน client | speed/skip ทำงานทันที",C.Accent)
+
+local passToggles={}
+for _,pass in ipairs(PASSES) do
+	local pk=pass.key
+	-- อ่านสถานะจริงจาก passOwn
+	local realState=getPassState(pk)
+	passToggles[pk]=toggleRow(gp,
+		pass.name.." ("..pass.robux.."R$)",
+		pass.desc,
+		realState,
+		function(on)
+			setPassState(pk,on)
+			applyPassEffect(pk,on)
+			notify((on and "✅ " or "⛔ ")..pass.name, on and C.Green or C.Orange)
+		end)
+end
+
+divider(gp)
+section(gp,"ควบคุมทั้งหมด")
+buttonRow(gp,"✅ เปิด Gamepass ทั้งหมด","เปิดทั้ง 7 passes พร้อมกัน",function()
+	for _,p in ipairs(PASSES) do
+		setPassState(p.key,true)
+		applyPassEffect(p.key,true)
+		if passToggles[p.key] then passToggles[p.key](true,true) end
+		task.wait(0.05)
+	end
+	notify("✅ เปิด Gamepass ทั้ง 7 ตัว",C.Green)
+end,C.Green)
+
+buttonRow(gp,"⛔ ปิด Gamepass ทั้งหมด","ปิดทั้ง 7 passes พร้อมกัน",function()
+	for _,p in ipairs(PASSES) do
+		setPassState(p.key,false)
+		applyPassEffect(p.key,false)
+		if passToggles[p.key] then passToggles[p.key](false,true) end
+		task.wait(0.05)
+	end
+	notify("⛔ ปิด Gamepass ทั้ง 7 ตัว",C.Danger)
+end,C.Danger)
+
+buttonRow(gp,"🔄 อ่านสถานะจาก Server","sync สถานะ pass จาก PlayerData จริง",function()
+	for _,p in ipairs(PASSES) do
+		local real=getPassState(p.key)
+		if passToggles[p.key] then passToggles[p.key](real,true) end
+	end
+	notify("🔄 Sync สถานะ Gamepass แล้ว",C.Accent)
+end)
+
+-- ============================================================
+-- TAB 4: PLAYER
+-- ============================================================
+local pp=scrolls[4]
+section(pp,"Profile / โปรไฟล์")
+local prof=cardBase(pp,76)
+local avatar=new("ImageLabel",{Parent=prof,AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0,14,0.5,0),Size=UDim2.fromOffset(50,50),BackgroundColor3=Color3.fromRGB(12,18,38),BorderSizePixel=0})
+corner(avatar,"full") stroke(avatar,C.Accent2,1.5,0.3)
+label(prof,LP.DisplayName,15,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(78,16),UDim2.new(1,-94,0,20))
+label(prof,"@"..LP.Name,12,C.Sub,Enum.Font.Gotham,UDim2.fromOffset(78,38),UDim2.new(1,-94,0,16))
+
+section(pp,"Camera / กล้อง")
+local setFov=sliderRow(pp,pp,"Field of View / มุมมอง",50,120,math.floor(Camera.FieldOfView+0.5),"°",function(v) Camera.FieldOfView=v end)
+buttonRow(pp,"Reset Camera / รีเซ็ตกล้อง","คืนค่า FOV เป็น 70",function() setFov(70) notify("📷 รีเซ็ตกล้องแล้ว") end)
+
+task.spawn(function()
+	local ok,img=pcall(function() return Players:GetUserThumbnailAsync(LP.UserId,Enum.ThumbnailType.HeadShot,Enum.ThumbnailSize.Size150x150) end)
+	if ok then avatar.Image=img end
+end)
+
+-- ============================================================
+-- TAB 5: WEBHOOK
+-- ============================================================
+local wp=scrolls[5]
+local webhookUrl=""
+section(wp,"Webhook / เว็บฮุก Discord")
+inputRow(wp,"Webhook URL","https://discord.com/api/webhooks/...",function(t) webhookUrl=t end)
+toggleRow(wp,"Send Notifications / ส่งการแจ้งเตือน","ส่งข้อความเมื่อมีเหตุการณ์",false,function(v)
+	notify(v and "🔔 Webhook notifications ON" or "🔕 Webhook notifications OFF")
+end)
+buttonRow(wp,"Test Webhook / ทดสอบ","ส่งข้อความทดสอบ",function()
+	if webhookUrl=="" then notify("⚠️ ใส่ Webhook URL ก่อนนะ",C.Orange)
+	else notify("📤 กดทดสอบ Webhook แล้ว") end
+end)
+
+-- ============================================================
+-- TAB 6: PERFORMANCE
+-- ============================================================
+local perf=scrolls[6]
+section(perf,"Statistics / สถิติ")
+local statLabels=statRow(perf,{"FPS","Ping","Memory"})
+section(perf,"Graphics / กราฟิก")
+toggleRow(perf,"Disable Shadows / ปิดเงา","ปิดเงาทั่วโลกเพื่อเพิ่ม FPS",false,function(v)
+	Lighting.GlobalShadows=not v
+	notify(v and "🌑 ปิดเงาแล้ว — FPS ดีขึ้น" or "🌕 เปิดเงาแล้ว")
+end)
+toggleRow(perf,"Low Quality Mode / โหมดคุณภาพต่ำ","ลด render distance",false,function(v)
+	local ok, s = pcall(function() return settings() end)
+	if ok and s then
+		pcall(function() s.Rendering.QualityLevel = v and Enum.QualityLevel.Level01 or Enum.QualityLevel.Automatic end)
+	end
+	notify(v and "🔧 Low Quality ON" or "🔧 Quality ปกติ")
+end)
+
+-- ============================================================
+-- TAB 7: SETTINGS
+-- ============================================================
+local stt=scrolls[7]
+local userScale=1
+local function updateFit()
+	local vp=Camera.ViewportSize
+	fit.Scale=math.clamp(math.min((vp.X-110)/W,(vp.Y-30)/H),0.42,1)*userScale
+end
+
+section(stt,"Window Background / พื้นหลัง window")
+
+local BG_PRESETS={
+	{id="139328782800620", name="สไตล์ 1"},
+	{id="134246562267069", name="สไตล์ 2"},
+	{id="",               name="ไม่มี"},
+}
+local selectedBg=0
+
+local bgPresetCard=cardBase(stt,54)
+label(bgPresetCard,"เลือกพื้นหลัง / Choose Background",14,C.Text,Enum.Font.GothamBold,UDim2.fromOffset(16,0),UDim2.new(1,-20,1,0))
+
+local bgBtnRow=new("Frame",{Parent=stt,Size=UDim2.new(1,0,0,42),BackgroundTransparency=1,LayoutOrder=nextOrder()})
+new("UIListLayout",{Parent=bgBtnRow,FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
+
+local bgBtns={}
+for i,preset in ipairs(BG_PRESETS) do
+	local b=new("TextButton",{Parent=bgBtnRow,Text=preset.name,Font=Enum.Font.GothamBold,
+		TextSize=13,TextColor3=C.Sub,AutoButtonColor=false,
+		Size=UDim2.new(1/#BG_PRESETS,-8,1,0),BackgroundColor3=C.Card,BorderSizePixel=0,LayoutOrder=i})
+	corner(b,9)
+	local st=stroke(b,C.Stroke,1)
+	local function selectBg()
+		for _,btn in ipairs(bgBtns) do
+			tween(btn.b,0.2,{BackgroundColor3=C.Card,TextColor3=C.Sub})
+			tween(btn.st,0.2,{Color=C.Stroke})
+		end
+		tween(b,0.2,{BackgroundColor3=C.Select,TextColor3=C.Text})
+		tween(st,0.2,{Color=C.StrokeHi})
+		selectedBg=i
+		if preset.id~="" then
+			bgImage.Image="rbxassetid://"..preset.id
+			bgImage.ImageTransparency=0.05
+		else bgImage.Image="" end
+		notify("🖼️ Background: "..preset.name)
+	end
+	b.MouseButton1Click:Connect(function() ripple(b) selectBg() end)
+	b.MouseEnter:Connect(function() if selectedBg~=i then tween(b,0.2,{BackgroundColor3=C.CardHover}) tween(st,0.2,{Color=C.StrokeHi}) end end)
+	b.MouseLeave:Connect(function() if selectedBg~=i then tween(b,0.2,{BackgroundColor3=C.Card}) tween(st,0.2,{Color=C.Stroke}) end end)
+	pressable(b,0.95)
+	table.insert(bgBtns,{b=b,st=st})
+end
+
+sliderRow(stt,stt,"Image Opacity / ความทึบของรูป",0,100,85,"%",function(v) bgImage.ImageTransparency=1-(v/100) end)
+sliderRow(stt,stt,"Overlay Transparency / ความโปร่งใส",0,100,100,"%",function(v) bg.BackgroundTransparency=v/100 end)
+
+divider(stt)
+section(stt,"Star Effects / เอฟเฟคดาว")
+toggleRow(stt,"Enable All Effects / เปิดทุกเอฟเฟค","เปิด/ปิดเอฟเฟคทั้งหมด",true,function(v) fxEnabled=v fxLayer.Visible=v notify(v and "✨ Effects ON" or "✨ Effects OFF") end)
+toggleRow(stt,"Particle Stars / ดาวกระจาย","ดวงดาวใน window",true,function(v) starsEnabled=v for _,s in ipairs(starPool) do s.obj.Visible=v end end)
+toggleRow(stt,"Shooting Stars / ดาวตก","ดาวตกใน window",true,function(v) shootEnabled=v end)
+sliderRow(stt,stt,"Star Brightness / ความสว่างดาว",10,100,65,"%",function(v) for _,s in ipairs(starPool) do s.obj.BackgroundTransparency=1-(v/100)*0.9 end end)
+
+divider(stt)
+section(stt,"Rain Effect / เอฟเฟคฝน")
+toggleRow(stt,"Rain / ฝนตก","เอฟเฟคฝนตกใน window",true,function(v) rainEnabled=v for _,d in ipairs(rainDrops) do d.obj.Visible=v end end)
+sliderRow(stt,stt,"Rain Opacity / ความทึบฝน",10,90,45,"%",function(v) for _,d in ipairs(rainDrops) do d.obj.BackgroundTransparency=1-(v/100)*0.65 end end)
+sliderRow(stt,stt,"Rain Speed / ความเร็วฝน",30,200,100,"%",function(v) for _,d in ipairs(rainDrops) do d.speed=(v/100)*RNG:NextNumber(0.55,1.25) end end)
+
+divider(stt)
+section(stt,"Interface / หน้าจอ")
+local toggle -- declare ก่อน
+toggleRow(stt,"Floating Button / ปุ่มลอย","แสดงปุ่มเปิด/ปิด",true,function(v) if toggle then toggle.Visible=v end end)
+sliderRow(stt,stt,"UI Scale / ขนาด UI",60,120,100,"%",function(v) userScale=v/100 updateFit() end)
+
+section(stt,"Other / อื่นๆ")
+buttonRow(stt,"Keybind / ปุ่มลัด","กด RightControl เพื่อเปิด/ปิด UI",function() notify("⌨️ ปุ่มลัด: RightControl") end)
+buttonRow(stt,"Unload UI / ปิด UI","ลบ interface ออกทั้งหมด",function()
+	if type(_G.NantaHubCleanup)=="function" then pcall(_G.NantaHubCleanup) end
+end,C.Danger)
+
+-- ============================================================
+-- Navigation
+-- ============================================================
+local navs={} local current=0
+
+local function selectTab(i)
+	if i==current then return end
+	local nv=navs[i]
+	tween(highlight,0.42,{Position=nv.pos})
+	tween(dot,0.42,{Position=UDim2.new(nv.pos.X.Scale,2,nv.pos.Y.Scale,nv.pos.Y.Offset+15)})
+	tween(dot,0.14,{Size=UDim2.fromOffset(5,10)}).Completed:Connect(function()
+		tween(dot,0.3,{Size=UDim2.fromOffset(5,5)},Enum.EasingStyle.Back) end)
+	for j,n in ipairs(navs) do
+		local on=j==i paint(n.list,on and C.Text or C.Dim)
+		tween(n.text,0.22,{TextColor3=on and C.Text or C.Dim})
+		tween(n.inner,0.32,{Position=UDim2.fromOffset(on and 4 or 0,0)})
+	end
+	local old=pages[current] current=i
+	if old then
+		local tw=tween(old,0.18,{GroupTransparency=1,Position=UDim2.fromOffset(-8,0)})
+		tw.Completed:Connect(function() if pages[current]~=old then old.Visible=false end end)
+	end
+	local p=pages[i] p.Visible=true p.GroupTransparency=1 p.Position=UDim2.fromOffset(14,0)
+	tween(p,0.42,{GroupTransparency=0,Position=UDim2.fromOffset(0,0)})
+	if i==1 then playRing() end
+end
+
+for i,t in ipairs(TABS) do
+	local isLast=i==#TABS
+	local pos=isLast and UDim2.new(0,12,1,-48) or UDim2.fromOffset(12,20+(i-1)*40)
+	local b=new("TextButton",{Parent=side,Text="",AutoButtonColor=false,BackgroundTransparency=1,
+		Position=pos,Size=UDim2.fromOffset(164,36),ZIndex=12})
+	local inner=new("Frame",{Parent=b,Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+	local ic,list=iconBox(inner,t[1],C.Dim,17) ic.Position=UDim2.fromOffset(20,18)
+	local icScale=new("UIScale",{Parent=ic})
+	local txt=label(inner,t[2],13,C.Dim,Enum.Font.GothamMedium,UDim2.fromOffset(40,0),UDim2.new(1,-44,1,0))
+	navs[i]={btn=b,inner=inner,list=list,text=txt,pos=pos}
+	b.MouseEnter:Connect(function()
+		tween(icScale,0.3,{Scale=1.14},Enum.EasingStyle.Back)
+		if current~=i then tween(inner,0.28,{Position=UDim2.fromOffset(3,0)}) tween(txt,0.2,{TextColor3=Color3.fromRGB(155,208,255)}) paint(list,Color3.fromRGB(155,208,255)) end
+	end)
+	b.MouseLeave:Connect(function()
+		tween(icScale,0.3,{Scale=1})
+		if current~=i then tween(inner,0.28,{Position=UDim2.fromOffset(0,0)}) tween(txt,0.2,{TextColor3=C.Dim}) paint(list,C.Dim) end
+	end)
+	b.MouseButton1Down:Connect(function() tween(icScale,0.1,{Scale=0.82}) end)
+	b.MouseButton1Up:Connect(function() tween(icScale,0.35,{Scale=1},Enum.EasingStyle.Back) end)
+	b.MouseButton1Click:Connect(function() selectTab(i) end)
+end
+
+-- ============================================================
+-- Window Controls
+-- ============================================================
+local opened=false local collapsed=false local maxed=false
+
+local function setOpen(state)
+	opened=state
+	if state then
+		wrap.Visible=true
+		tween(anim,0.52,{Scale=1},Enum.EasingStyle.Back)
+		tween(main,0.32,{GroupTransparency=0})
+		tween(borderStroke,0.32,{Transparency=0})
+		for i,n in ipairs(navs) do
+			n.inner.Position=UDim2.fromOffset(-28,0)
+			task.delay(0.038*i,function()
+				tween(n.inner,0.48,{Position=UDim2.fromOffset(i==current and 4 or 0,0)},Enum.EasingStyle.Back)
+			end)
+		end
+		if current==1 then playRing() end
+	else
+		tween(anim,0.28,{Scale=0.9},Enum.EasingStyle.Back,Enum.EasingDirection.In)
+		tween(main,0.26,{GroupTransparency=1})
+		tween(borderStroke,0.26,{Transparency=1})
+		task.delay(0.3,function() if not opened then wrap.Visible=false end end)
+	end
+end
+
+closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
+minBtn.MouseButton1Click:Connect(function()
+	collapsed=not collapsed
+	local size=collapsed and UDim2.new(1,0,0,56) or UDim2.fromScale(1,1)
+	tween(main,0.5,{Size=size}) tween(border,0.5,{Size=size})
+end)
+maxBtn.MouseButton1Click:Connect(function()
+	maxed=not maxed local vp=Camera.ViewportSize local s=fit.Scale
+	if maxed then tween(holder,0.52,{Size=UDim2.fromOffset(math.floor((vp.X-40)/s),math.floor((vp.Y-40)/s)),Position=UDim2.fromScale(0.5,0.5)})
+	else tween(holder,0.52,{Size=UDim2.fromOffset(W,H)}) end
+end)
+
+-- ============================================================
+-- Floating Button
+-- ============================================================
+toggle=new("TextButton",{Parent=gui,Text="",AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),
+	Position=UDim2.new(0,46,0.5,0),Size=UDim2.fromOffset(54,54),BackgroundColor3=C.Bg1,ZIndex=20})
+corner(toggle,10)
+stroke(toggle,C.Accent2,1.5,0.18)
+new("UIGradient",{Parent=toggle,Color=ColorSequence.new(Color3.fromRGB(20,55,170),Color3.fromRGB(5,15,55)),Rotation=135})
+local function cornerDeco(rx,ry,rot)
+	local d=new("Frame",{Parent=toggle,AnchorPoint=Vector2.new(0.5,0.5),
+		Position=UDim2.fromScale(rx,ry),Size=UDim2.fromOffset(14,3),
+		BackgroundColor3=C.Accent,BackgroundTransparency=0.4,BorderSizePixel=0,ZIndex=21,Rotation=rot})
+	corner(d,"full")
+end
+cornerDeco(0.12,0.12,45) cornerDeco(0.88,0.12,-45) cornerDeco(0.12,0.88,-45) cornerDeco(0.88,0.88,45)
+local toggleScale=new("UIScale",{Parent=toggle})
+local pulse=new("Frame",{Parent=toggle,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+	Size=UDim2.fromOffset(54,54),BackgroundTransparency=1})
+corner(pulse,12)
+local pulseStroke=stroke(pulse,C.Accent,2,1)
+local toggleIcon=new("ImageLabel",{Parent=toggle,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+	Size=UDim2.fromOffset(40,40),BackgroundTransparency=1,Image="rbxassetid://131388691411107",
+	ScaleType=Enum.ScaleType.Fit,ZIndex=21})
+
+local tgInput,tgStart,tgPos,tgMoved
+toggle.InputBegan:Connect(function(input)
+	if isPress(input) then tgInput,tgStart,tgPos,tgMoved=input,input.Position,toggle.Position,false
+		tween(toggleScale,0.12,{Scale=0.88}) end
+end)
+
+local dragInput,dragStart,dragPos
+top.InputBegan:Connect(function(input)
+	if isPress(input) then dragInput,dragStart,dragPos=input,input.Position,holder.Position end
+end)
+
+bind(UserInputService.InputChanged,function(input)
+	if tgInput and isMove(input,tgInput) then
+		local d=input.Position-tgStart
+		if d.Magnitude>6 then tgMoved=true end
+		if tgMoved then tween(toggle,0.08,{Position=UDim2.new(tgPos.X.Scale,tgPos.X.Offset+d.X,tgPos.Y.Scale,tgPos.Y.Offset+d.Y)},Enum.EasingStyle.Linear) end
+	end
+	if dragInput and isMove(input,dragInput) then
+		local d=input.Position-dragStart
+		tween(holder,0.1,{Position=UDim2.new(dragPos.X.Scale,dragPos.X.Offset+d.X,dragPos.Y.Scale,dragPos.Y.Offset+d.Y)})
+	end
+end)
+
+bind(UserInputService.InputEnded,function(input)
+	if tgInput and isEnd(input,tgInput) then
+		tgInput=nil tween(toggleScale,0.4,{Scale=1},Enum.EasingStyle.Back)
+		if not tgMoved then setOpen(not opened) tween(toggleIcon,0.6,{Rotation=(toggleIcon.Rotation or 0)+360},Enum.EasingStyle.Back) end
+	end
+	if dragInput and isEnd(input,dragInput) then dragInput=nil end
+end)
+
+bind(UserInputService.InputBegan,function(input,gp)
+	if not gp and input.KeyCode==Enum.KeyCode.RightControl then setOpen(not opened) end
+end)
+
+-- ============================================================
+-- Runtime Loop
+-- ============================================================
+updateFit()
+bind(Camera:GetPropertyChangedSignal("ViewportSize"),updateFit)
+
+local frames,clock2=0,0
+
+bind(RunService.RenderStepped,function(dt)
+	frames+=1 clock2+=dt
+	if wrap.Visible and current==1 then
+		for _,s in ipairs(swirls) do
+			s.f.Rotation=s.base+math.sin(clock2*s.sp+s.ph)*22
+			s.f.Position=UDim2.fromScale(s.x+math.sin(clock2*s.sp*0.7+s.ph)*0.05,s.y+math.cos(clock2*s.sp*0.6+s.ph)*0.08)
+		end
+		bannerGrad.Rotation=(30+clock2*12)%360
+	end
+	if starsEnabled and fxEnabled then
+		for _,s in ipairs(starPool) do
+			s.obj.BackgroundTransparency=math.clamp(0.25+math.sin(clock2*s.speed+s.twinklePhase)*0.42,0,0.92)
+		end
+	end
+	if rainEnabled and fxEnabled then
+		for _,d in ipairs(rainDrops) do
+			local pos=d.obj.Position
+			local newY=pos.Y.Scale+dt*d.speed*0.72
+			if newY>1.1 then d.x=RNG:NextNumber(-0.05,1.05) newY=RNG:NextNumber(-0.25,-0.02) end
+			d.obj.Position=UDim2.fromScale(d.x,newY)
+		end
+	end
+end)
+
+local function getPing()
+	local ok,v=pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+	if ok and v and v>0 then return math.floor(v) end
+	local ok2,v2=pcall(function() return LP:GetNetworkPing()*2000 end)
+	return ok2 and math.floor(v2) or 0
+end
+
+task.spawn(function()
+	while gui.Parent do
+		task.wait(1) statLabels.FPS.Text=tostring(frames) frames=0
+		statLabels.Ping.Text=getPing().."ms"
+		local ok,mem=pcall(function() return Stats:GetTotalMemoryUsageMb() end)
+		statLabels.Memory.Text=ok and (math.floor(mem).."MB") or "N/A"
+	end
+end)
+
+task.spawn(function()
+	while gui.Parent do
+		pulse.Size=UDim2.fromOffset(54,54) pulseStroke.Transparency=0.25
+		tween(pulse,1.7,{Size=UDim2.fromOffset(80,80)},Enum.EasingStyle.Quad)
+		tween(pulseStroke,1.7,{Transparency=1},Enum.EasingStyle.Quad)
+		task.wait(2.5)
+	end
+end)
+
+-- ============================================================
+-- Cleanup
+-- ============================================================
+function _G.NantaHubCleanup()
+	running=false farmRunning=false
+	for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	if farmLoopThread then pcall(task.cancel,farmLoopThread) end
+	local toggleScaleLocal=toggleScale
+	if toggleScaleLocal then tween(toggleScaleLocal,0.3,{Scale=0},Enum.EasingStyle.Back,Enum.EasingDirection.In) end
+	task.delay(0.35,function() if gui and gui.Parent then gui:Destroy() end end)
+end
+
+-- ============================================================
+-- Launch
+-- ============================================================
+selectTab(1)
+
+-- บังคับ show ทันที (ป้องกันปัญหา thread context)
+wrap.Visible           = true
+anim.Scale             = 1
+main.GroupTransparency = 0
+borderStroke.Transparency = 0
+opened                 = true
+
+-- animate nav items เข้ามา
+for i, n in ipairs(navs) do
+	n.inner.Position = UDim2.fromOffset(-28, 0)
+	task.delay(0.038*i, function()
+		tween(n.inner, 0.48, {Position=UDim2.fromOffset(i==current and 4 or 0, 0)}, Enum.EasingStyle.Back)
+	end)
+end
+playRing()
+
+notify("✦ Honymoon Hub v3 โหลดแล้ว — กด RightControl ซ่อน/แสดง", C.Accent)
