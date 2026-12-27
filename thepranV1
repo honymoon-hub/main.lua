@@ -6093,7 +6093,7 @@ if (not v_1846) then
     warn("[KrakenHub] VantixUI failed to compile")
     return
 end
-local v_1847 = v_1846:CreateWindow({ Title = "Honymoon Hub", Theme = "MattVantix", AccentColor = Color3.fromRGB(255, 255, 255), LogoID = 110034487018208, Size = { 760, 480 } })
+local v_1847 = v_1846:CreateWindow({ Title = "By Honymoon Hub V1", Theme = "MattVantix", AccentColor = Color3.fromRGB(255, 255, 255), LogoID = 110034487018208, Size = { 760, 480 } })
 v_22.Window = v_1847
 do
     local v_1848 = game:GetService("UserInputService")
